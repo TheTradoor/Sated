@@ -95,6 +95,20 @@ Each dispatcher also runs 1,886 transactions covering fee-schedule boundaries, i
 
 [Rootbit challenge and acceptance rules](https://github.com/SrMessiSOL/rootbit/blob/d628b6d3c8772499547fdf7df4c02d4a55c21a1f/CHALLENGE.md) · [Pinned release results](https://github.com/SrMessiSOL/rootbit/blob/d628b6d3c8772499547fdf7df4c02d4a55c21a1f/compare/REPORT.md) · [Platform-tools v1.57](https://github.com/anza-xyz/platform-tools/releases/tag/v1.57)
 
+## Check fixed-scale division against Lean
+
+For any four `u64` inputs, the model in `formal/FixedScale.lean` computes the floor of `(a*b + bias) / d`. It rejects a zero divisor or a quotient that would overflow the output word. The proof follows the backend's four 32-bit partial products, the power-of-two shift, and the division steps for odd divisors up to 32 bits, from 33 to 42 bits, and above 42 bits. It also covers the zero and identity shortcuts when the compiler knows the bias is zero.
+
+The sBPF CI job builds a fixture for each of 13 literal divisors and runs them in LiteSVM. The harness checks Rust's independent arithmetic and reads the output account after each transaction. On rejection it checks the error code and verifies that every output byte stayed unchanged. The Lean runner then compares 3,705 of those observations with the same function used in the proof. It requires inputs on both sides of the 32/33 and 42/43 bit boundaries. The remaining 35 transactions exercise checked word multiplication separately.
+
+To repeat the proof audit and model comparison, download `fixed-scale-vm.csv` from the CI artifact, install the toolchain in `lean-toolchain`, and run:
+
+```sh
+python tools/check_formal.py --fixed-scale-vm fixed-scale-vm.csv
+```
+
+The JSON receipt lists each public theorem and its axiom dependencies, the Lean commit, the model and CSV hashes, and the number of accepted and rejected calls. Lean proves the arithmetic model for every word input. The replay checks the generated ELF on the recorded inputs. LLVM and the VM are outside the proof.
+
 ## Prove liquidity rounding
 
 Run these commands from the release kit with the pinned Lean toolchain on PATH.

@@ -1,0 +1,523 @@
+import Std
+
+/-! Arithmetic model of the fixed-divisor path in sated/sbpf_division.py.
+    A word is represented by a natural reduced modulo 2^64. -/
+namespace Sated.FixedScale
+
+abbrev word : Nat := 2^64
+
+private theorem pow_pos (k : Nat) : 0 < 2^k := Nat.pow_pos (by decide)
+
+/-- The number of trailing zero bits and the remaining odd divisor. -/
+def splitScale (d : Nat) : Nat × Nat :=
+  if d ≠ 0 ∧ d % 2 = 0 then
+    let (s, odd) := splitScale (d / 2)
+    (s + 1, odd)
+  else (0, d)
+termination_by d
+decreasing_by omega
+
+theorem splitScale_spec (d : Nat) :
+    2^(splitScale d).1 * (splitScale d).2 = d ∧ (d ≠ 0 → (splitScale d).2 % 2 = 1) := by
+  induction d using Nat.strongRecOn with
+  | ind d ih =>
+    rw [splitScale]
+    split
+    · rename_i he
+      obtain ⟨hk, ho⟩ := ih (d / 2) (by omega)
+      simp only
+      constructor
+      · rw [Nat.pow_succ, Nat.mul_right_comm, hk]
+        omega
+      · exact fun _ => ho (by omega)
+    · rename_i stop
+      simp only [Nat.pow_zero, Nat.one_mul, true_and]
+      intro nz
+      have odd : d % 2 ≠ 0 := fun even => stop ⟨nz, even⟩
+      omega
+
+def bitWidth (m : Nat) := m.log2 + 1
+
+private theorem width_bounds {m : Nat} (hm : 0 < m) :
+    2^m.log2 ≤ m ∧ m < 2^(bitWidth m) := by
+  exact ⟨Nat.log2_self_le (by omega), (Nat.log2_lt (by omega)).mp (Nat.lt_succ_self _)⟩
+
+private theorem scale_shift_fits {d s m : Nat} (hd : d < word) (hm : 0 < m)
+    (h : 2^s * m = d) : s + bitWidth m ≤ 64 := by
+  have hlow := Nat.mul_le_mul_left (2^s) (width_bounds hm).1
+  rw [← Nat.pow_add, h] at hlow
+  have small := Nat.lt_of_le_of_lt hlow hd
+  have exp : s + m.log2 < 64 := Nat.lt_of_not_ge fun rev =>
+    Nat.not_le_of_gt small (Nat.pow_le_pow_right (by decide) rev)
+  unfold bitWidth
+  omega
+
+/-- Quotient and remainder after reading a prefix. -/
+def qr (n m : Nat) := (n / m, n % m)
+
+/-- Append a digit. The two word-sized computations wrap exactly as unsigned C. -/
+def appendWord (state : Nat × Nat) (m bits digit : Nat) : Nat × Nat :=
+  let dividend := (state.2 * 2^bits + digit) % word
+  ((state.1 * 2^bits + dividend / m) % word, dividend % m)
+
+/-- The prefix comes from the wide numerator. Digits come from its low word. -/
+def cut (n off : Nat) := n / 2^off
+def digit (n off bits : Nat) := cut (n % word) off % 2^bits
+
+private theorem cut_add (n off bits : Nat) :
+    cut n (off + bits) = cut n off / 2^bits := by
+  simp [cut, Nat.div_div_eq_div_mul, Nat.pow_add]
+
+private theorem low_digit (n off bits : Nat) (h : off + bits ≤ 64) :
+    digit n off bits = cut n off % 2^bits := by
+  have hdiv := Nat.pow_dvd_pow 2 h
+  rw [Nat.pow_add] at hdiv
+  unfold digit cut
+  have selectDigit (x : Nat) : x % (2^off * 2^bits) / 2^off = x / 2^off % 2^bits := by
+    have small : x % (2^off * 2^bits) / 2^off < 2^bits := by
+      apply (Nat.div_lt_iff_lt_mul (pow_pos _)).mpr
+      rw [Nat.mul_comm (2^bits)]
+      exact Nat.mod_lt _ (Nat.mul_pos (pow_pos _) (pow_pos _))
+    conv => rhs; rw [← Nat.mod_add_div x (2^off * 2^bits)]
+    rw [Nat.mul_assoc, Nat.add_mul_div_left _ _ (pow_pos _), Nat.add_mul_mod_self_left,
+        Nat.mod_eq_of_lt small]
+  rw [← selectDigit, ← selectDigit,
+      Nat.mod_mod_of_dvd _ hdiv]
+
+private theorem partial_bound {r m w bits z : Nat} (hr : r < m) (hm : m ≤ 2^w)
+    (hb : w + bits ≤ 64) (hz : z < 2^bits) : r * 2^bits + z < word := by
+  calc
+    _ < (r+1) * 2^bits := by rw [Nat.succ_mul]; omega
+    _ ≤ 2^w * 2^bits := Nat.mul_le_mul_right _ (by omega)
+    _ ≤ word := by rw [← Nat.pow_add]; exact Nat.pow_le_pow_right (by decide) hb
+
+private theorem read_digit (n off bits m w : Nat) (hm : 0 < m) (hw : m ≤ 2^w)
+    (hs : off + bits ≤ 64) (hb : w + bits ≤ 64) (hq : cut n off / m < word) :
+    appendWord (qr (cut n (off+bits)) m) m bits (digit n off bits) = qr (cut n off) m := by
+  rw [cut_add, low_digit _ _ _ hs]
+  let x := cut n off
+  let B := 2^bits
+  let top := x / B
+  let rem := (top % m) * B + x % B
+  have hrem : rem < word :=
+    partial_bound (Nat.mod_lt _ hm) hw hb (Nat.mod_lt _ (pow_pos bits))
+  have rec : m * (top / m * B) + rem = x := by
+    change m * (top / m * B) + ((top % m) * B + x % B) = x
+    rw [← Nat.mul_assoc, ← Nat.add_assoc, ← Nat.add_mul, Nat.div_add_mod,
+        Nat.mul_comm top B]
+    exact Nat.div_add_mod x B
+  have qeq : x / m = top / m * B + rem / m := by
+    conv => lhs; rw [← rec, Nat.mul_add_div hm]
+  have req : x % m = rem % m := by
+    conv => lhs; rw [← rec, Nat.mul_add_mod]
+  change (((top / m * B + rem % word / m) % word, rem % word % m) : Nat × Nat) = (x/m, x%m)
+  rw [Nat.mod_eq_of_lt hrem, ← qeq, Nat.mod_eq_of_lt hq, req]
+
+/-- One or two native divisions after removing the scale's power-of-two factor. -/
+def scaled (n m s w : Nat) : Nat :=
+  let start := qr (cut n (s+w) % word) m
+  if w > 32 then
+    let last := w / 2
+    let first := w - last
+    let middle := appendWord start m first (digit n (s+last) first)
+    (appendWord middle m last (digit n s last)).1
+  else (appendWord start m w (digit n s w)).1
+
+theorem scaled_exact {n d m s w : Nat} (hd : d < word) (hm : 0 < m)
+    (hf : 2^s * m = d) (hw : w = bitWidth m) (hwidth : w ≤ 42)
+    (accepted : n / word < d) : scaled n m s w = n / d := by
+  have size : s+w ≤ 64 := hw ▸ scale_shift_fits hd hm hf
+  have odd_bound : m ≤ 2^w := hw ▸ Nat.le_of_lt (width_bounds hm).2
+  have hD : 0 < d := hf ▸ Nat.mul_pos (pow_pos _) hm
+  have hn := (Nat.div_lt_iff_lt_mul (by decide : 0 < word)).mp accepted
+  have hq : n/d < word := (Nat.div_lt_iff_lt_mul hD).mpr (by rwa [Nat.mul_comm] at hn)
+  have pack : cut n s / m = n / d := by simp [cut, Nat.div_div_eq_div_mul, hf]
+  have hhead : cut n (s+w) < word := by
+    apply (Nat.div_lt_iff_lt_mul (pow_pos _)).mpr
+    rw [Nat.pow_add]
+    apply Nat.lt_of_lt_of_le hn
+    rw [Nat.mul_comm d word, ← hf]
+    exact Nat.mul_le_mul_left _ (Nat.mul_le_mul_left _ odd_bound)
+  unfold scaled
+  rw [Nat.mod_eq_of_lt hhead]
+  split
+  · rename_i hlarge
+    have midq : cut n (s + w/2) / m < word := by
+      rw [cut_add, Nat.div_div_eq_div_mul, Nat.mul_comm (2^(w/2)) m, ← Nat.div_div_eq_div_mul, pack]
+      exact Nat.lt_of_le_of_lt (Nat.div_le_self ..) hq
+    have heq : s + w = s + w/2 + (w-w/2) := by omega
+    dsimp only
+    rw [heq, read_digit n (s+w/2) (w-w/2) m w hm odd_bound (by omega) (by omega) midq,
+        read_digit n s (w/2) m w hm odd_bound (by omega) (by omega) (pack ▸ hq)]
+    exact pack
+  · dsimp only
+    rw [read_digit n s w m w hm odd_bound size (by omega) (pack ▸ hq)]
+    exact pack
+
+
+abbrev limb : Nat := 2^32
+
+/-- The general fallback estimates a base-2^32 digit from the divisor's high limb. -/
+def quotientDigit (top next d : Nat) : Nat :=
+  let dh := d / limb
+  let estimate := top / dh
+  let q := min estimate (limb-1)
+  let r := (if estimate ≥ limb then top % limb + dh else top % dh) % word
+  let trial := q * (d % limb) % word
+  let available := (r * limb + next) % word
+  if r ≥ limb then q
+  else if trial > available then q - (1 + (trial - available - 1) / d) else q
+
+private theorem correct_excess {n d q : Nat} (hd : 0 < d) (over : n / d ≤ q)
+    (hex : n < q*d) : q - (1 + (q*d-n-1)/d) = n/d := by
+  let k := n/d
+  let r := n%d
+  have hsum : k*d + r = n := by rw [Nat.mul_comm k d]; exact Nat.div_add_mod n d
+  have hr : r < d := Nat.mod_lt _ hd
+  have hk : k < q := by
+    change k ≤ q at over
+    rcases Nat.lt_or_eq_of_le over with h | h
+    · exact h
+    · rw [h] at hsum; omega
+  let gap := q-k-1
+  have hq : q = gap + 1 + k := by dsimp [gap]; omega
+  have hprod : q*d = gap*d + d + k*d := by conv => lhs; rw [hq, Nat.add_mul, Nat.succ_mul]
+  have e : q*d-n-1 = gap*d + (d-r-1) := by omega
+  rw [e, Nat.add_comm (gap*d), Nat.add_mul_div_right _ _ hd,
+      Nat.div_eq_of_lt (show d-r-1 < d by omega)]
+  change q - (1 + (0 + gap)) = k
+  calc
+    _ = (gap+1+k) - (gap+1) := by rw [← hq, Nat.zero_add, Nat.add_comm 1 gap]
+    _ = k := Nat.add_sub_cancel_left (gap+1) k
+
+private theorem digit_exact {top next d : Nat} (ht : top < d) (hn : next < limb)
+    (hd : limb ≤ d) (dw : d < word) : quotientDigit top next d = (top*limb+next)/d := by
+  let dh := d/limb
+  let dl := d%limb
+  let est := top/dh
+  let q := min est (limb-1)
+  let r := if est ≥ limb then top%limb+dh else top%dh
+  let n := top*limb+next
+  have dhpos : 0 < dh := (Nat.le_div_iff_mul_le (by decide : 0 < limb)).mpr (by simpa using hd)
+  have dpos : 0 < d := Nat.lt_of_lt_of_le (by decide : 0 < limb) hd
+  have hdrepr : dh*limb+dl = d := by rw [Nat.mul_comm dh]; exact Nat.div_add_mod d limb
+  have qlt : q < limb := Nat.lt_of_le_of_lt (Nat.min_le_right ..) (by decide)
+  have dllt : dl < limb := Nat.mod_lt _ (by decide)
+  have nsmall : n < d*limb := calc
+    _ < (top+1)*limb := by dsimp [n]; rw [Nat.succ_mul]; omega
+    _ ≤ _ := Nat.mul_le_mul_right _ ht
+  have prodBound : q*dl < word :=
+    Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_lt_of_le qlt (Nat.le_of_lt dllt) (by decide)) (by decide)
+  have repr : q*dh+r=top := by
+    by_cases big : est ≥ limb
+    · have low := (Nat.le_div_iff_mul_le dhpos).mp big
+      have td : top/limb = dh := by
+        apply Nat.div_eq_of_lt_le
+        · rwa [Nat.mul_comm] at low
+        · rw [Nat.succ_mul]; omega
+      have tv := Nat.div_add_mod top limb
+      rw [td, Nat.mul_comm limb] at tv
+      have qeq : q = limb-1 := Nat.min_eq_right (by omega)
+      simp only [r, if_pos big, qeq]
+      have M : limb = (limb-1)+1 := by decide
+      have eq : dh*limb = (limb-1)*dh + dh := by
+        conv => lhs; rw [Nat.mul_comm, M, Nat.succ_mul]
+      omega
+    · have qeq : q=est := Nat.min_eq_left (by omega)
+      simp only [r, if_neg big, qeq]
+      rw [Nat.mul_comm est dh]; exact Nat.div_add_mod top dh
+  have over : n/d ≤ q := by
+    by_cases big : est ≥ limb
+    · have qeq : q = limb-1 := Nat.min_eq_right (by omega)
+      have h := (Nat.div_lt_iff_lt_mul dpos).mpr (by simpa [Nat.mul_comm] using nsmall)
+      omega
+    · have qeq : q=est := Nat.min_eq_left (by omega)
+      have tlim : top < (est+1)*dh := (Nat.div_lt_iff_lt_mul dhpos).mp (Nat.lt_succ_self _)
+      have hnlim : n < (est+1)*d := calc
+        _ < (top+1)*limb := by dsimp [n]; rw [Nat.succ_mul]; omega
+        _ ≤ ((est+1)*dh)*limb := Nat.mul_le_mul_right _ tlim
+        _ ≤ _ := by rw [Nat.mul_assoc]; exact Nat.mul_le_mul_left _ (by omega)
+      have := (Nat.div_lt_iff_lt_mul dpos).mpr hnlim
+      omega
+  let avail := r*limb+next
+  have balance : q*d + avail = n + q*dl := by
+    dsimp only [n, avail]
+    conv => lhs; rw [← hdrepr, Nat.mul_add, ← Nat.mul_assoc]
+    conv => rhs; rw [← repr, Nat.add_mul]
+    omega
+  have doneQ (h : q*dl ≤ avail) : q = n/d := by
+    have := (Nat.le_div_iff_mul_le dpos).mpr (show q*d ≤ n by omega)
+    omega
+  have dhlim : dh < limb := (Nat.div_lt_iff_lt_mul (by decide : 0 < limb)).mpr dw
+  have rfit : r < word := by
+    dsimp only [r]; split
+    · have := Nat.mod_lt top (by decide : 0 < limb)
+      unfold limb word at *; omega
+    · exact Nat.lt_trans (Nat.mod_lt top dhpos) (Nat.lt_trans dhlim (by decide))
+  change (if r % word ≥ limb then q else
+    if q*dl % word > (r % word * limb + next) % word then
+      q-(1+(q*dl % word-(r % word * limb + next) % word-1)/d) else q) = n/d
+  rw [Nat.mod_eq_of_lt rfit, Nat.mod_eq_of_lt prodBound]
+  change (if r ≥ limb then q else if q*dl > avail % word then
+    q-(1+(q*dl-avail % word-1)/d) else q) = n/d
+  split
+  · rename_i h
+    have hBig : word ≤ r*limb := Nat.mul_le_mul_right limb h
+    apply doneQ
+    dsimp only [avail]; omega
+  · rename_i hsmall
+    have afit : avail < word :=
+      partial_bound (m := limb) (w := 32) (bits := 32) (by omega) (by decide) (by decide) hn
+    rw [Nat.mod_eq_of_lt afit]
+    split
+    · rename_i h
+      have diff : q*dl-avail=q*d-n := by omega
+      rw [diff]
+      exact correct_excess dpos over (by omega)
+    · exact doneQ (by omega)
+
+
+private theorem assemble_cut (n off bits : Nat) (h : off+bits ≤ 64) :
+    cut n (off+bits) * 2^bits + digit n off bits = cut n off := by
+  rw [cut_add, low_digit _ _ _ h, Nat.mul_comm]
+  exact Nat.div_add_mod ..
+
+/-- The high terms cancel in this subtraction even when the individual limbs wrap. -/
+def wordSub (x y : Nat) := (BitVec.ofNat 64 x - BitVec.ofNat 64 y).toNat
+
+private theorem remainder_word (x d : Nat) (hd : 0 < d) (dw : d < word) :
+    wordSub x (x/d*d) = x % d := by
+  have hx : x = x % d + x/d*d := by rw [Nat.mul_comm (x/d)]; exact (Nat.mod_add_div ..).symm
+  unfold wordSub
+  conv => lhs; arg 1; lhs; rw [hx, BitVec.ofNat_add]
+  rw [BitVec.add_sub_cancel, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans (Nat.mod_lt _ hd) dw)]
+
+/-- sated_div_pair, reached for a nonzero high word and a nonspecialized scale. -/
+def general (n d : Nat) : Nat :=
+  let hi := cut n 64
+  let head := cut n 32 % word
+  if d < limb then
+    (appendWord (qr head d) d 32 (digit n 0 32)).1
+  else if d < 2^48 ∧ hi < limb then
+    let middle := appendWord (qr head d) d 16 (digit n 16 16)
+    (appendWord middle d 16 (digit n 0 16)).1
+  else
+    let next := digit n 32 32
+    let qh := quotientDigit hi next d
+    let rest := wordSub (hi * limb + next) (qh * d)
+    (qh*limb + quotientDigit rest (digit n 0 32) d) % word
+
+private theorem general_exact {n d : Nat} (hd : 0 < d) (dw : d < word)
+    (hhi : cut n 64 < d) : general n d = n/d := by
+  have hq : n/d < word := (Nat.div_lt_iff_lt_mul hd).mpr (by
+    rw [Nat.mul_comm]; exact (Nat.div_lt_iff_lt_mul (pow_pos 64)).mp hhi)
+  have zeroCut : cut n 0 = n := by simp [cut]
+  have smallHead (h : cut n 64 < limb) : cut n 32 < word := by
+    apply (Nat.div_lt_iff_lt_mul (pow_pos _)).mpr
+    have bound : n < limb * word := (Nat.div_lt_iff_lt_mul (pow_pos 64)).mp h
+    exact (Nat.mul_comm limb word) ▸ bound
+  unfold general
+  dsimp only
+  split
+  · rename_i h
+    rw [Nat.mod_eq_of_lt (smallHead (Nat.lt_trans hhi h)),
+      read_digit n 0 32 d 32 hd (Nat.le_of_lt h) (by decide) (by decide) (by rwa [zeroCut])]
+    simp [qr, zeroCut]
+  · rename_i h
+    split
+    · rename_i hs
+      have hm : cut n 16 / d < word := by
+        rw [cut, Nat.div_div_eq_div_mul, Nat.mul_comm (2^16) d, ← Nat.div_div_eq_div_mul]
+        exact Nat.lt_of_le_of_lt (Nat.div_le_self ..) hq
+      rw [Nat.mod_eq_of_lt (smallHead hs.2),
+          read_digit n 16 16 d 48 hd (Nat.le_of_lt hs.1) (by decide) (by decide) hm,
+          read_digit n 0 16 d 48 hd (Nat.le_of_lt hs.1) (by decide) (by decide) (by rwa [zeroCut])]
+      simp [qr, zeroCut]
+    · have first := assemble_cut n 32 32 (by decide)
+      have last := assemble_cut n 0 32 (by decide)
+      rw [zeroCut] at last
+      have nbit (off : Nat) : digit n off 32 < limb := Nat.mod_lt _ (by decide)
+      rw [digit_exact hhi (nbit 32) (by omega) dw, first, remainder_word _ _ hd dw,
+          digit_exact (Nat.mod_lt _ hd) (nbit 0) (by omega) dw]
+      have rec : d * (cut n 32 / d * limb) + (cut n 32 % d * limb + digit n 0 32) = n := by
+        rw [← Nat.mul_assoc, ← Nat.add_assoc, ← Nat.add_mul, Nat.div_add_mod]
+        exact last
+      have exactQ := congrArg (· / d) rec
+      dsimp only at exactQ
+      rw [Nat.mul_add_div hd] at exactQ
+      rw [exactQ, Nat.mod_eq_of_lt hq]
+
+inductive Path where
+  | reject | power | native | oneDigit | twoDigits | general
+  deriving Repr, DecidableEq
+
+/-- The unbiased zero/identity shortcuts are handled separately below. -/
+def evaluate (n d : Nat) : Path × Option Nat :=
+  if cut n 64 ≥ d then (.reject, none)
+  else
+    let (s, m) := splitScale d
+    let w := bitWidth m
+    if m = 1 then (.power, some (cut n s % word))
+    else if cut n 64 = 0 then (.native, some (n % word / d))
+    else if w ≤ 42 then
+      (if w ≤ 32 then .oneDigit else .twoDigits, some (scaled n m s w))
+    else (.general, some (general n d))
+
+def specification (n d : Nat) : Option Nat :=
+  if d = 0 ∨ n / d ≥ word then none else some (n / d)
+
+theorem evaluate_exact {n d : Nat} (dw : d < word) :
+    (evaluate n d).2 = specification n d := by
+  by_cases dz : d = 0
+  · simp [evaluate, specification, dz]
+  have hd : 0 < d := by omega
+  have fits : cut n 64 < d ↔ n / d < word := by
+    rw [cut, Nat.div_lt_iff_lt_mul (pow_pos _), Nat.div_lt_iff_lt_mul hd, Nat.mul_comm]
+  simp only [evaluate, specification, dz, false_or]
+  split
+  · rename_i hr
+    rw [if_pos (Nat.le_of_not_gt fun small => Nat.not_lt_of_ge hr (fits.mpr small))]
+  · rename_i ok
+    have acc : cut n 64 < d := by omega
+    have fit := fits.mp acc
+    rw [if_neg (by omega : ¬ n/d ≥ word)]
+    obtain ⟨hf, ho⟩ := splitScale_spec d
+    generalize splitScale d = parts at *
+    obtain ⟨s,m⟩ := parts
+    simp only at *
+    have hm : 0 < m := by have := ho dz; omega
+    split
+    · rename_i h
+      subst m
+      simp only [Nat.mul_one] at hf
+      simp [cut, hf, Nat.mod_eq_of_lt fit]
+    · split
+      · rename_i hz
+        have hn : n < word := (Nat.div_lt_iff_lt_mul (pow_pos _)).mp (by omega : cut n 64 < 1)
+        simp [Nat.mod_eq_of_lt hn]
+      · split
+        · rename_i hwidth
+          simp [scaled_exact dw hm hf rfl hwidth acc]
+        · simp [general_exact hd dw acc]
+
+/-- All three inputs fit words, so the widened multiply and bias addition fit 128 bits. -/
+theorem numerator_fits (a b bias : Fin word) : a.val*b.val+bias.val < 2^128 := by
+  have bound := Nat.mul_le_mul (show a.val ≤ word-1 by omega) (show b.val ≤ word-1 by omega)
+  have := bias.isLt
+  unfold word at *
+  omega
+
+/-- The backend constructs the high word from four 32-bit products. -/
+def wordProduct (a b : Nat) : Nat :=
+  let al := a % limb
+  let bl := b % limb
+  let ah := a / limb
+  let bh := b / limb
+  let middle := (ah*bl + al*bl/limb) % word
+  let column := (al*bh + middle%limb) % word
+  let high := (ah*bh + middle/limb + column/limb) % word
+  high*word + (a*b)%word
+
+theorem wordProduct_exact (a b : Fin word) : wordProduct a b = a.val*b.val := by
+  let al := a.val % limb
+  let bl := b.val % limb
+  let ah := a.val / limb
+  let bh := b.val / limb
+  let p := al*bl
+  let middle := ah*bl + p/limb
+  let column := al*bh + middle%limb
+  let high := ah*bh + middle/limb + column/limb
+  let low := column%limb*limb + p%limb
+  have hp (x y z : Nat) (hx : x < limb) (hy : y < limb) (hz : z < limb) : x*y+z < word := by
+    have h := Nat.mul_le_mul (show x ≤ limb-1 by omega) (show y ≤ limb-1 by omega)
+    unfold word limb at *; omega
+  have sm (x : Nat) : x % limb < limb := Nat.mod_lt _ (by decide)
+  have ha : ah < limb := (Nat.div_lt_iff_lt_mul (by decide : 0 < limb)).mpr a.isLt
+  have hb : bh < limb := (Nat.div_lt_iff_lt_mul (by decide : 0 < limb)).mpr b.isLt
+  have pp : p < word := hp al bl 0 (sm _) (sm _) (by decide)
+  have hm : middle < word := hp _ _ _ ha (sm _) ((Nat.div_lt_iff_lt_mul (by decide : 0 < limb)).mpr pp)
+  have hc : column < word := hp _ _ _ (sm _) hb (sm _)
+  have hl : low < word := partial_bound (m := limb) (w := 32) (bits := 32) (sm _) (by decide) (by decide) (sm _)
+  have ab : a.val*b.val = ah*bh*word + (ah*bl+al*bh)*limb + p := by
+    conv => lhs; lhs; rw [← Nat.div_add_mod a.val limb]
+    conv => lhs; rhs; rw [← Nat.div_add_mod b.val limb]
+    change (limb*ah+al)*(limb*bh+bl) = ah*bh*(limb*limb)+(ah*bl+al*bh)*limb+al*bl
+    simp only [Nat.mul_add, Nat.add_mul]
+    ac_rfl
+  have expand (x : Nat) : x = x/limb*limb + x%limb := by
+    rw [Nat.mul_comm (x/limb)]; exact (Nat.div_add_mod ..).symm
+  have repr : a.val*b.val = high*word + low := calc
+    _ = ah*bh*word + (middle + al*bh)*limb + p%limb := by
+      rw [ab]; dsimp only [middle]
+      conv => lhs; rhs; rw [expand p]
+      simp only [Nat.add_mul]; ac_rfl
+    _ = (ah*bh+middle/limb)*word + column*limb + p%limb := by
+      conv => lhs; rw [expand middle]
+      dsimp only [column]; change _ = _*(limb*limb)+_+_
+      simp only [Nat.add_mul]; ac_rfl
+    _ = high*word + low := by
+      conv => lhs; rw [expand column]
+      dsimp only [high, low]; simp only [show word = limb*limb by decide]
+      simp only [Nat.add_mul]; ac_rfl
+  have wide := numerator_fits a b ⟨0, by decide⟩
+  have hprod : a.val*b.val < word*word := by simpa using wide
+  have hh : high < word := by
+    apply Nat.lt_of_not_ge
+    intro overflow
+    have wideHigh := Nat.mul_le_mul_right word overflow
+    rw [repr] at hprod
+    omega
+  have loeq : (a.val*b.val)%word = low := by
+    rw [repr, Nat.mul_comm high, Nat.mul_add_mod, Nat.mod_eq_of_lt hl]
+  change (((ah*bh + middle%word/limb + (al*bh + middle%word%limb)%word/limb)%word)*word
+    + (a.val*b.val)%word) = _
+  rw [Nat.mod_eq_of_lt hm, Nat.mod_eq_of_lt hc, Nat.mod_eq_of_lt hh, loeq]
+  exact repr.symm
+
+/-- Dynamic bias uses the full product, including its carry into the high word. -/
+def core (a b bias d : Nat) := evaluate ((wordProduct a b + bias) % 2^128) d
+
+theorem core_exact (a b bias d : Fin word) :
+    (core a b bias d).2 = specification (a.val*b.val+bias.val) d := by
+  unfold core
+  rw [wordProduct_exact a b, Nat.mod_eq_of_lt (numerator_fits a b bias)]
+  exact evaluate_exact d.isLt
+
+/-- The constant-zero-bias identity and zero tests return before forming the numerator. -/
+def mulDiv (a b bias d : Nat) : Option Nat :=
+  if bias = 0 ∧ d > 0 ∧ (a = 0 ∨ b = 0) then some 0
+  else if bias = 0 ∧ d > 0 ∧ a = d then some b
+  else if bias = 0 ∧ d > 0 ∧ b = d then some a
+  else (core a b bias d).2
+
+theorem mulDiv_exact (a b bias d : Fin word) :
+    mulDiv a b bias d = specification (a.val*b.val+bias.val) d := by
+  unfold mulDiv
+  split
+  · rename_i h
+    rcases h with ⟨hb, hd, ha | ha⟩ <;> simp [specification, hb, ha, Nat.ne_of_gt hd, word]
+  · split
+    · rename_i h
+      rcases h with ⟨hb, hd, eq⟩
+      simp [specification, hb, eq, Nat.ne_of_gt hd, Nat.mul_div_cancel_left _ hd,
+        Nat.not_le_of_gt b.isLt]
+    · split
+      · rename_i h
+        rcases h with ⟨hb, hd, eq⟩
+        simp [specification, hb, eq, Nat.ne_of_gt hd, Nat.mul_div_cancel _ hd, Nat.not_le_of_gt a.isLt]
+      · exact core_exact a b bias d
+
+/-- An accepted quotient rounds down, with strictly less than one divisor left over. -/
+theorem floor_bounds (a b bias d : Fin word) (q : Nat) (accepted : mulDiv a b bias d = some q) :
+    q*d.val ≤ a.val*b.val+bias.val ∧ a.val*b.val+bias.val - q*d.val < d.val := by
+  rw [mulDiv_exact] at accepted
+  unfold specification at accepted
+  split at accepted
+  · contradiction
+  · rename_i ok
+    have hd : d.val > 0 := Nat.pos_of_ne_zero (fun z => ok (Or.inl z))
+    injection accepted with eq
+    subst q
+    exact ⟨Nat.div_mul_le_self .., by rw [← Nat.mod_eq_sub_div_mul]; exact Nat.mod_lt _ hd⟩
+
+end Sated.FixedScale
