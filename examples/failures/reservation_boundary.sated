@@ -1,0 +1,11 @@
+// Changing <= to < misclassifies an order that exactly fills the available stock.
+import "../industry/stock.sated" as stock;
+
+fn reserve(on_hand: u16, requested: u16) -> stock.Reservation
+    ensures result.is_ok == (requested <= on_hand);
+    ensures if result.is_ok { result.ok == on_hand - requested }
+            else { result.err == requested - on_hand };
+{
+    if requested < on_hand { stock.Reservation.ok(on_hand - requested) }
+    else { stock.Reservation.err(requested - on_hand) }
+}
