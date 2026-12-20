@@ -23,11 +23,11 @@ The portable Sated transition runs behind an adapter on each target. Solana SDK 
 | EVM Shanghai · Solidity | 722 | 28,625.00 gas |
 | EVM Shanghai · Solidity via IR | 593 | 28,475.65 gas |
 | EVM Shanghai · Vyper | 631 | 28,552.47 gas |
-| CosmWasm · Sated | 156,486 | 14,838,950.12 VM gas |
-| CosmWasm · Rust match | 156,511 | 14,843,475.71 VM gas |
-| CosmWasm · hand-factored Rust | 156,506 | 14,839,586.00 VM gas |
-| CosmWasm · Sated deferred | 156,498 | 14,653,018.24 VM gas |
-| CosmWasm · deferred handwritten Rust | 156,498 | 14,653,018.24 VM gas |
+| CosmWasm · Sated | 155,982 | 14,838,950.12 VM gas |
+| CosmWasm · Rust match | 156,007 | 14,843,475.71 VM gas |
+| CosmWasm · hand-factored Rust | 156,002 | 14,839,586.00 VM gas |
+| CosmWasm · Sated deferred | 155,994 | 14,653,018.24 VM gas |
+| CosmWasm · deferred handwritten Rust | 155,994 | 14,653,018.24 VM gas |
 | Aptos · generated / handwritten Move | 892 each | 643.71 gas each |
 
 Solana sizes are complete deployable ELFs. EVM sizes are runtime bytecode. EVM gas is from mined receipts, including intrinsic and calldata cost, with one fresh chain per implementation. The input mix includes eleven rejections; a production success mix will produce a different mean. CosmWasm sizes are final optimized modules. The gas includes VM and mock-host metering, with the external portion written per case. These measurements do not estimate mainnet costs or human productivity.
@@ -38,11 +38,11 @@ For Ethereum, use the dependencies in the [EVM guide](evm.md), Vyper 0.4.3 and s
 
 Install Rust 1.100.1 with the wasm32-unknown-unknown standard library. Build a scalar entry with `python -m sated build examples/portable/inventory.sated reserve --target wasm -o reserve.wasm`. Exported function run accepts unsigned i64 bit patterns and returns one i64 bit pattern. Noncanonical narrow inputs and Sated faults trap. Standalone entries support bool and unsigned types through u64. The generated Rust kernel also supports internal u128 operations. `python tools/check_wasm.py` checks real modules through Node against the scalar IR, including nested calls and narrowing.
 
-Install Binaryen 123 and run `bash tools/test_cosmwasm.sh /tmp/sated-cw --profiles` with an empty output directory. The runner compiles all five ports against cosmwasm-std 2.3.2, optimizes each binary with the same seven flag sets and executes them in cosmwasm-vm 3.0.12. It checks the exact case order and resulting records, then runs an independent nine-call trace on each default build. It also seeds a legacy JSON record, verifies byte preservation after denial, redeems it, and checks the rewritten record and public query. The JSON files contain gas per call, external gas, module bytes and paired scores.
+Install Binaryen 123 and run `bash tools/test_cosmwasm.sh /tmp/sated-cw --profiles` with an empty output directory. The runner compiles all five ports against cosmwasm-std 2.3.2, optimizes each binary with the same seven flag sets and executes them in cosmwasm-vm 3.0.12. It checks the exact case order and resulting records, then runs an independent nine-call trace on each default build. It also seeds a legacy JSON record, verifies byte preservation after denial, redeems it, and checks the rewritten record and public query. The JSON files contain gas per call, external gas, module bytes, SHA-256 digests and paired scores. Rust source paths in the compiled modules are remapped to fixed prefixes so machines with different Cargo directories can reproduce the same bytes.
 
 At the default `-Oz` setting Sated beats Rust match on 16 of 17 calls and ties on the invalid recipient. Against hand-factored Rust it wins 14 and ties on the three successful redemptions. The three repeated redemptions that previously lost now beat both controls. On the nine additional calls the same module wins 9 against Rust match and 7 against hand-factored Rust, with 2 ties.
 
-The compact storage encoding, preallocated keys and early empty-holder check benefit all ports. Against [the previous adapter](https://github.com/TheTradoor/Sated/commit/530971f5740d5f7b0c846174350e8df77eb2c5c1) the new default uses less gas on every original call and has fewer bytes than either previous Rust binary. The comparison against the new controls isolates policy lowering on the same adapter.
+The compact storage encoding, preallocated keys and early empty-holder check benefit all ports. Against [the previous adapter](https://github.com/TheTradoor/Sated/commit/530971f5740d5f7b0c846174350e8df77eb2c5c1) the new default uses less gas on every original call and has fewer bytes than either previous Rust binary. The historical build did not remap compiler paths, so part of that historical size difference comes from path encoding. The baseline file records the archived GitHub Actions run, artifact ID and module hashes. The comparison against the new controls isolates policy lowering on the same adapter.
 
 For workloads with expensive role reads, `emit-rust --defer-bool is_issuer --defer-bool is_holder` generates a second calling convention. Eligible sparse two-arm policies retain an eager action selector and evaluate fallible, read-only callbacks only after the state matches. `Ok(None)` means the policy denied the transition. An error from a required callback propagates. Both deferred variants use 14,653,018.24 gas on average and produce the same size module. Their gas ties on all 17 original and 9 additional calls. Deferral particularly benefits repeated issue and redemption. The default Sated build remains smaller and has a lower successful issue cost. Compare profiles row by row in `score.json`.
 

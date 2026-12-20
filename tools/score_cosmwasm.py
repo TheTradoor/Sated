@@ -2,6 +2,7 @@
 
 import csv
 import json
+import hashlib
 from pathlib import Path
 import statistics
 import sys
@@ -16,7 +17,8 @@ def comparison(result, control):
 
 def holdout(folder, name, cases):
     data = json.loads((folder / (name + "-holdout.json")).read_text())
-    if [t["case"] for t in data["transactions"]] != cases or data["bytes"] != (folder / (name + ".wasm")).stat().st_size:
+    if ([t["case"] for t in data["transactions"]] != cases
+            or data["bytes"] != (folder / (name + ".wasm")).stat().st_size):
         raise ValueError("mismatched holdout: " + name)
     return [t["gas"] for t in data["transactions"]]
 
@@ -46,11 +48,14 @@ def score(folder, profiles):
                 folder / (name + ".wasm")
             ).stat().st_size:
                 raise ValueError("fixture or binary size mismatch: " + name)
-            rows[port] = {"bytes": data["bytes"], "gas": [r["gas"] for r in tx]}
+            with (folder / (name + ".wasm")).open("rb") as artifact:
+                digest = hashlib.file_digest(artifact, "sha256").hexdigest()
+            rows[port] = {"bytes": data["bytes"], "sha256": digest, "gas": [r["gas"] for r in tx]}
         summary = {}
         for port, result in rows.items():
             summary[port] = {
                 "bytes": result["bytes"],
+                "sha256": result["sha256"],
                 **{
                     key: statistics.mean(result["gas"][i] for i in indices)
                     for key, indices in cohorts.items()
