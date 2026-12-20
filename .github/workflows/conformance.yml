@@ -74,6 +74,9 @@ jobs:
           persist-credentials: false
       - name: Install the benchmark toolchains
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends elan
+          elan toolchain install "$(cat lean-toolchain)"
           rustup toolchain install 1.100.1 --profile minimal
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 -o platform.tar.bz2 https://github.com/anza-xyz/platform-tools/releases/download/v1.57/platform-tools-linux-x86_64.tar.bz2
@@ -92,6 +95,7 @@ jobs:
             ${{ runner.temp }}/finance/report.json
             ${{ runner.temp }}/finance/wide.log
             ${{ runner.temp }}/finance/division.log
+            ${{ runner.temp }}/finance/fixed-scale-proof.json
             ${{ runner.temp }}/finance/liquidity-profile.json
             ${{ runner.temp }}/finance/liquidity-full-width-profile.json
             ${{ runner.temp }}/finance/schedule-profile.json
