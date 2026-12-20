@@ -117,6 +117,8 @@ def main(argv=None):
             sub.add_argument("--output", default="-")
         if name == "run":
             sub.add_argument("values", nargs="*")
+            sub.add_argument("--engine", choices=("ast", "ir"), default="ast",
+                             help="use the source interpreter (default) or the portable scalar IR")
         if name == "prove":
             sub.add_argument("--witness", nargs="*", metavar="VALUE", help="one admitted input tuple")
             sub.add_argument("--emit-lean", action="store_true", help="print the checked Lean proof")
@@ -195,7 +197,12 @@ def main(argv=None):
             if len(args.values) != len(entry.params):
                 raise SatedError(f"'{entry.name.text}' expects {len(entry.params)} arguments")
             values = [input_value(value, ty, functions.types) for value, (_, ty) in zip(args.values, entry.params)]
-            print(display(Machine(functions).invoke(entry, values)))
+            if args.engine == "ir":
+                from .portable_ir import execute, lower_entry
+                result = execute(lower_entry(functions, entry), values)
+            else:
+                result = Machine(functions).invoke(entry, values)
+            print(display(result))
         elif args.command == "emit-c":
             sys.stdout.write(emit(functions, entry))
         else:
