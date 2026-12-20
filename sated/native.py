@@ -42,6 +42,18 @@ def signature(fn):
     return f"{ctype(fn.returns)} sated_fn_{c_symbol(fn.name.text)}({', '.join(params)})"
 
 
+def stable_fold_guard(node, index):
+    # A guard built from immutable word/bool values and field reads has no
+    # calls, budget charges or faults. It must not depend on the loop index.
+    if node.kind == "name":
+        return node.at.text != index
+    if node.kind == "literal":
+        return True
+    if node.kind == "field" or (node.kind == "binary" and node.at.text in ("==", "!=", "<", "<=", ">", ">=")):
+        return all(stable_fold_guard(child, index) for child in node.children)
+    return False
+
+
 class Emitter:
     def __init__(self, types, returns="u8"):
         self.types = types
@@ -62,6 +74,24 @@ class Emitter:
 
     def fail(self, condition, at, message, status=1):
         self.write(f'if ({condition}) {{ sated_error(ctx, {status}, {c_string(at.file or "source")}, {at.line}, {at.column}, "{message}"); return {self.zero}; }}')
+
+    def fold_step(self, step, index, accumulator, bound, count_type, at):
+        # Once an index-independent guard selects the unchanged accumulator,
+        # the remaining iterations can be charged together.
+        if (step.kind == "if" and step.children[2].kind == "name"
+                and step.children[2].at.text == accumulator
+                and stable_fold_guard(step.children[0], index)):
+            guard = self.expr(step.children[0])
+            self.write(f"if (!({guard})) {{")
+            self.indent += 1
+            remaining = self.temp(f"{bound} - v_{index} - 1", count_type)
+            self.fail(f"({ctype(count_type)})ctx->remaining < {remaining}", at, "execution budget exhausted at fold", 3)
+            self.write(f"ctx->remaining -= (int){remaining};")
+            self.write("break;")
+            self.indent -= 1
+            self.write("}")
+            step = step.children[1]
+        return self.expr(step)
 
     def expr(self, node):
         op = node.at.text
@@ -105,7 +135,7 @@ class Emitter:
             self.write("--ctx->remaining;")
             self.write(f"{ctype(node.ty)} v_{accumulator.text} = {result};")
             self.write(f"(void)v_{accumulator.text};")
-            value = self.expr(step)
+            value = self.fold_step(step, index.text, accumulator.text, bound, count.ty, node.at)
             self.write(f"{result} = {value};")
             self.indent -= 1
             self.write("}")

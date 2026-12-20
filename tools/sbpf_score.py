@@ -45,12 +45,17 @@ def main():
         # The pinned generator alternates application draws (even case IDs)
         # and full-width draws (odd IDs). load() returns values in case-ID order.
         wide = compare(candidate["5"][1::2], base["5"][1::2])
-        if wide["cases"] != 5000 or wide["sated"]["p95"] >= 501:
-            raise ValueError("expected 5,000 full-width add_liquidity cases with P95 below 501 CU")
+        if wide["cases"] != 5000 or wide["sated"]["p95"] > 466:
+            raise ValueError("expected 5,000 full-width add_liquidity cases with P95 at or below 466 CU")
         ops["5"]["full_width"] = wide
+        if ops["8"]["sated"]["mean"] > 600:
+            raise ValueError("fee schedule must average at most 600 CU on each corpus")
+        overall = compare(sum(candidate.values(), []), sum(base.values(), []))
+        if overall["sated"]["mean"] >= overall["rootbit"]["mean"]:
+            raise ValueError("Sated must beat the matched Rootbit mean over all 14 operations")
         report["release" if folder == out else "development"] = {
             "inputs_sha256": hashlib.sha256((folder / "full.csv").read_bytes()).hexdigest(),
-            "all": compare(sum(candidate.values(), []), sum(base.values(), [])), "operations": ops,
+            "all": overall, "operations": ops,
         }
     for name, slot in [("sated", "c"), ("rootbit", "rootbit")]:
         elf = (out / "bin" / slot / "full.so").read_bytes()
