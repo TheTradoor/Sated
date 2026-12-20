@@ -1,0 +1,79 @@
+"""Public CLI coverage for checked machine words and the sBPF build boundary."""
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+U64 = (1 << 64) - 1
+U128 = (1 << 128) - 1
+
+
+class MachineWords(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.work = Path(tmp.name)
+        self.file = self.work / "words.sated"
+        self.file.write_text("""
+            record Wide(value:u128)
+            fn product(a:u64,b:u64)->Wide { Wide(a.u128*b.u128) }
+            fn narrow(x:u128)->u64 { x.u64 }
+            fn post(x:u128)->u128 ensures false; { x }
+            fn inc(x:u128)->u128 { x + 1u128 }
+            fn last(x:u128)->u16 { [u16: 123u16][x] }
+            fn order(x:u128,y:u128)->u128 requires x >= y; ensures result <= x; { x-y }
+            fn bad(x:text)->u64 { if x == "" { 0u64 } else { 1u64 } }
+            fn id(x:u128)->u128 { x }
+        """, encoding="utf-8")
+
+    def cli(self, *args, code=0):
+        result = subprocess.run([sys.executable, "-m", "sated", *map(str, args)],
+                                cwd=ROOT, capture_output=True, text=True, timeout=45)
+        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        return result.stdout if code == 0 else result.stderr
+
+    def paired(self, entry, cases):
+        exe = self.work / entry
+        self.cli("build", self.file, entry, "-o", exe)
+        for values, expected, code in cases:
+            args = list(map(str, values))
+            interpreted = self.cli("run", self.file, entry, *args, code=code)
+            native = subprocess.run([exe, *args], capture_output=True, text=True)
+            self.assertEqual(native.returncode, code)
+            self.assertEqual((native.stderr if code else native.stdout), interpreted)
+            self.assertIn(expected, interpreted)
+
+    def test_full_precision_and_checked_arithmetic(self):
+        self.paired("product", [([U64, U64], str(U64*U64), 0)])
+        self.paired("inc", [([U128-1], str(U128), 0), ([U128], "u128 overflow", 1)])
+        self.paired("narrow", [([U64], str(U64), 0), ([U64+1], "u64 overflow", 1)])
+        self.paired("post", [([U128], f"result={U128}", 1)])
+        self.paired("last", [([0], "123", 0), ([U128], "list index out of bounds", 1)])
+
+    def test_wide_proof_and_exhaustive_limit(self):
+        result = self.cli("prove", self.file, "order", "--witness", U128, U128)
+        self.assertIn("PROVED", result)
+        self.assertIn(f"{1 << 256:,}", result)
+        self.assertIn("INCONCLUSIVE", self.cli("verify", self.file, "id", code=3))
+
+    def test_decimal_boundaries(self):
+        exe = self.work / "id"
+        self.cli("build", self.file, "id", "-o", exe)
+        for value in [str(U128 + 1), "+0", "00", "1_0", "-1", "01", ""]:
+            self.cli("run", self.file, "id", value, code=2)
+            self.assertEqual(subprocess.run([exe, value], capture_output=True).returncode, 2)
+        self.file.write_text(f"fn invalid()->u128 {{ {U128+1}u128 }}")
+        self.assertIn("expected a decimal u128", self.cli("check", self.file, code=2))
+
+    def test_sbpf_build_failures_preserve_files(self):
+        out = self.work / "program.so"
+        out.write_bytes(b"existing")
+        opts = ("--target", "sbpf", "--platform-tools", self.work)
+        self.assertIn("ABI expects", self.cli("build", self.file, "bad", *opts, "-o", out, code=2))
+        self.assertIn("platform-tools", self.cli("build", self.file, "id", *opts, "-o", out, code=2))
+        self.assertEqual(out.read_bytes(), b"existing")
+        before = self.file.read_bytes()
+        self.assertIn("different from the source", self.cli("build", self.file, "id", *opts, "-o", self.file, code=2))
+        self.assertEqual(self.file.read_bytes(), before)

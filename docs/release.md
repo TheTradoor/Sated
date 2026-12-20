@@ -33,7 +33,7 @@ Run `python3 tools/release.py --output-dir dist` at the root of the kit on Linux
 
 17. **Record contracts.** From the extracted kit, prove the modular row reader and pass an invalid count on row 42 to the broken example. Check that the counterexample includes the incorrect row, field and error code.
 
-The candidate is built in temporary storage. Test or compiler failures before promotion leave existing outputs alone. A receipt records the version, ZIP digest, tested Python/compiler/platform, unit-test count, skipped count, and results of the example commands. Match the receipt's SHA-256 digest with `sha256sum Sated-0.1.0-alpha.16.zip` on Linux. The digest identifies the exact archive bytes.
+The candidate is built in temporary storage. Test or compiler failures before promotion leave existing outputs alone. A receipt records the version, ZIP digest, tested Python/compiler/platform, unit-test count, skipped count, and results of the example commands. Match the receipt's SHA-256 digest with `sha256sum Sated-0.1.0-alpha.17.zip` on Linux. The digest identifies the exact archive bytes.
 
 The ZIP has deterministic contents for the same packaged files and packaging runtime. The receipt describes a particular environment and can change between checks. It is unsigned. Test results establish behavior for the checks listed. A compiler bug elsewhere, an incomplete specification, and platform-specific behavior remain possible.
 
@@ -47,3 +47,5 @@ The ZIP has deterministic contents for the same packaged files and packaging run
 - Run `python3 -m unittest discover -s tests -v` for individual test names. Without `cc`, the ordinary suite can skip native checks. The packaging gate rejects such a run.
 
 This alpha was exercised on Linux x86-64. Windows-native compilation, macOS, other C compilers, external integrations, and deployed programs require their own results.
+
+The Solana CI job rebuilds both finance programs, compares every output and records per-case compute units for two corpora. The workflow artifact includes both ELFs, raw CSVs, wide arithmetic counts and the paired report. See [Solana replay](sbpf.md).

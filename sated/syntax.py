@@ -82,8 +82,8 @@ def validate_text(value, at=None):
     return value
 
 
-SCALARS = ("u8", "u16", "bool")
-MAX_INTEGER = {"u8": 255, "u16": 65535}
+MAX_INTEGER = {f"u{bits}": (1 << bits) - 1 for bits in (8, 16, 64, 128)}
+SCALARS = (*MAX_INTEGER, "bool")
 MAX_LIST = 255
 
 
@@ -99,7 +99,7 @@ PRECEDENCE = {op: level for level, ops in enumerate(
 ) for op in ops.split()}
 LEXEME = re.compile(
     r'"(?:[^"\\\x00-\x1f]|\\[^\n])*"|'
-    r"//[^\n]*|[ \t\r\n]+|[A-Za-z_][A-Za-z_0-9]*|[0-9]+(?:u16)?|"
+    r"//[^\n]*|[ \t\r\n]+|[A-Za-z_][A-Za-z_0-9]*|[0-9]+(?:u16|u64|u128)?|"
     r"->|==|!=|<=|>=|&&|\|\||[(){}:,;=!<>+*/%\-]|."
 )
 IDENT = re.compile(r"[A-Za-z_][A-Za-z_0-9]*\Z")
@@ -171,15 +171,20 @@ class Parser:
 
     def scalar(self):
         if self.here.text not in SCALARS:
-            raise SatedError("expected a type (u8, u16 or bool)", self.here)
+            raise SatedError("expected a type (u8, u16, u64, u128 or bool)", self.here)
         return self.take().text
+
+    def list_element(self):
+        if self.here.text in ("u64", "u128"):
+            raise SatedError("list elements must be u8, u16 or bool", self.here)
+        return self.scalar()
 
     def typename(self):
         if self.here.text in self.imports and self.after.text == ".":
             return self.exported(self.take(), types_only=True).text
         if self.accept("list"):
             self.want("<")
-            elem = self.scalar()
+            elem = self.list_element()
             self.want(">")
             return f"list<{elem}>"
         if self.prefix + self.here.text in self.module.types:
@@ -229,13 +234,13 @@ class Parser:
                 raise SatedError("invalid text literal or escape", at) from None
             left = Expr("text", at, bindings=(validate_text(value, at),))
         elif self.accept("["):
-            elem = self.scalar()
+            elem = self.list_element()
             self.want(":")
             items = self.series(lambda: self.expression(depth=depth + 1), "]")
             if len(items) > MAX_LIST:
                 raise SatedError(f"list exceeds {MAX_LIST} elements", at)
             left = Expr("list", at, items, (elem,))
-        elif at.text in ("true", "false") or re.fullmatch("[0-9]+(?:u16)?", at.text):
+        elif at.text in ("true", "false") or re.fullmatch("[0-9]+(?:u16|u64|u128)?", at.text):
             self.take()
             left = Expr("literal", at)
         else:

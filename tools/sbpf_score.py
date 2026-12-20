@@ -1,0 +1,54 @@
+"""Pair every case by opcode and case ID and verify the replay against the published data."""
+import gzip
+import hashlib
+import json
+import sys
+from pathlib import Path
+from statistics import mean
+
+
+def summary(values):
+    ordered = sorted(values)
+    return {"mean": round(mean(ordered), 6), "p95": ordered[(95*len(ordered)+99)//100-1],
+            "max": ordered[-1]}
+
+
+def compare(candidate, baseline):
+    wins = sum(a < b for a, b in zip(candidate, baseline, strict=True))
+    ties = sum(a == b for a, b in zip(candidate, baseline, strict=True))
+    return {"cases": len(candidate), "sated": summary(candidate), "rootbit": summary(baseline),
+            "wins": wins, "ties": ties, "losses": len(candidate) - wins - ties}
+
+
+def main():
+    baseline, out = map(Path, sys.argv[1:])
+    sys.path.insert(0, str(baseline.resolve() / "compare"))
+    from score import load
+
+    with gzip.open(baseline / "compare/results.csv.gz", "rt") as stream:
+        released = load(stream, reference=True)
+    report = {}
+    for folder in (out, out / "development"):
+        with (folder / "rootbit.csv").open() as stream:
+            base_id, base = load(stream)
+        with (folder / "c.csv").open() as stream:
+            candidate_id, candidate = load(stream)
+        if folder == out and (base_id, base) != released:
+            raise ValueError("rebuilt Rootbit results differ from the published replay")
+        if base_id[0] != "rootbit" or candidate_id[0] != "c":
+            raise ValueError("unexpected harness slot")
+        ops = {op: compare(candidate[op], base[op]) for op in base}
+        if ops["10"]["wins"] != 10_000 or ops["10"]["rootbit"]["mean"] != 68:
+            raise ValueError("vault must beat the 68 CU reference on every case")
+        report["release" if folder == out else "development"] = {
+            "inputs_sha256": hashlib.sha256((folder / "full.csv").read_bytes()).hexdigest(),
+            "all": compare(sum(candidate.values(), []), sum(base.values(), [])), "operations": ops,
+        }
+    for name, slot in [("sated", "c"), ("rootbit", "rootbit")]:
+        elf = (out / "bin" / slot / "full.so").read_bytes()
+        report[name] = {"elf_bytes": len(elf), "elf_sha256": hashlib.sha256(elf).hexdigest()}
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()

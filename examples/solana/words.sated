@@ -1,0 +1,12 @@
+// Each entry has the ABI used by Rootbit's independent checked-arithmetic runner.
+import "finance.sated" as finance;
+fn add(a:u128,b:u128)->u128 { a+b }
+fn sub(a:u128,b:u128)->u128 { a-b }
+fn mul(a:u128,b:u128)->u128 { a*b }
+fn div(a:u128,b:u128)->u128 { a/b }
+fn rem(a:u128,b:u128)->u128 { a%b }
+fn muldiv(a:u64,b:u64,d:u64)->u128 { finance.ratios(a,b,d).u128 }
+fn muldiv_up(a:u64,b:u64,d:u64)->u128 { finance.ceil_ratio(a,b,d).u128 }
+fn muldiv_strict(a:u64,b:u64,d:u64)->u128 { finance.strict_ratio(a,b,d).u128 }
+fn pow_scaled(a:u64,b:u64,d:u64)->u128 requires a <= 1000000000000000000u64;
+{ finance.scaled_power(a,b).u128 }

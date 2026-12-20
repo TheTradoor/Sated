@@ -1,0 +1,69 @@
+// Run alongside the unmodified, locked Rootbit benchmark in the same LiteSVM version.
+use litesvm::LiteSVM;
+use solana_account::Account;
+use solana_address::Address;
+use solana_instruction::{AccountMeta, Instruction};
+use solana_instruction_error::InstructionError;
+use solana_keypair::Keypair;
+use solana_signer::Signer;
+use solana_transaction::Transaction;
+use solana_transaction_error::TransactionError;
+
+fn main() {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let vectors = std::fs::read_to_string(&args[1]).unwrap();
+    let pid = Address::from([42; 32]);
+    let key = Address::new_unique();
+    let payer = Keypair::new();
+    let mut vm = LiteSVM::new().with_sigverify(false).with_transaction_history(0);
+    vm.airdrop(&payer.pubkey(), 10_000_000_000).unwrap();
+    vm.add_program(pid, &std::fs::read(&args[0]).unwrap()).unwrap();
+    let mut count = 0;
+    let mut run = |label: &str, owner: Address, length: usize, accounts: Vec<AccountMeta>,
+                   data: Vec<u8>, expected: Option<Vec<u8>>| {
+        vm.set_account(key, Account {
+            owner, data: vec![0xff; length], lamports: 10_000_000, rent_epoch: u64::MAX,
+            ..Default::default()
+        }).unwrap();
+        let ix = Instruction { program_id: pid, accounts, data };
+        let mut tx = Transaction::new_with_payer(&[ix], Some(&payer.pubkey()));
+        tx.message.recent_blockhash = vm.latest_blockhash();
+        let result = vm.send_transaction(tx);
+        let actual = vm.get_account(&key).unwrap().data;
+        if let Some(output) = expected {
+            result.unwrap_or_else(|e| panic!("{label}: {e:?}"));
+            assert_eq!(actual, output, "{label}");
+        } else {
+            let err = result.expect_err(label);
+            assert_eq!(err.err, TransactionError::InstructionError(0, InstructionError::Custom(1)), "{label}");
+            assert_eq!(actual, vec![0xff; length], "{label}: failed transaction changed output");
+        }
+        count += 1;
+    };
+    let rw = || vec![AccountMeta::new(key, false)];
+    for line in vectors.lines() {
+        let n: Vec<u64> = line.split(',').map(|s| s.parse().unwrap()).collect();
+        assert_eq!(n.len(), 16);
+        let bytes = |slice: &[u64]| slice.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
+        run(line, pid, 48, rw(), bytes(&n[..10]), (n[10] == 1).then(|| bytes(&n[10..])));
+    }
+    let mut valid = vec![0_u8; 80];
+    valid[0] = 10;
+    run("no account", pid, 48, vec![], valid.clone(), None);
+    run("extra account", pid, 48, vec![AccountMeta::new(key,false); 2], valid.clone(), None);
+    run("read only", pid, 48, vec![AccountMeta::new_readonly(key,false)], valid.clone(), None);
+    for i in [0, 8, 16, 24] {
+        let mut owner = [42; 32];
+        owner[i] ^= 1;
+        run("foreign owner", Address::from(owner), 48, rw(), valid.clone(), None);
+    }
+    for n in [0, 47, 49, 56] {
+        run("account length", pid, n, rw(), valid.clone(), None);
+    }
+    for n in [0, 79, 81, 88] {
+        let mut data = valid.clone();
+        data.resize(n, 0);
+        run("instruction length", pid, 48, rw(), data, None);
+    }
+    println!("{} transactions checked for {}", count, args[0]);
+}

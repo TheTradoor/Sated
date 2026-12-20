@@ -122,6 +122,8 @@ def main(argv=None):
             sub.add_argument("--emit-lean", action="store_true", help="print the checked Lean proof")
         if name == "build":
             sub.add_argument("-o", "--output", required=True, type=Path)
+            sub.add_argument("--target", choices=("native", "sbpf"), default="native")
+            sub.add_argument("--platform-tools", type=Path, help="path to Anza platform-tools for sBPF")
     args = parser.parse_args(argv)
     if args.command == "init":
         from .project_init import init_project
@@ -146,6 +148,13 @@ def main(argv=None):
             if stream is None:
                 raise SatedError(f"unknown stream '{args.entry}'")
             process(functions, stream, args.input, args.output)
+            return 0
+        if args.command == "build" and args.target == "sbpf":
+            from .sbpf import build_sbpf
+            if args.entry not in entries or stream:
+                raise SatedError("sBPF requires a pure function entry")
+            build_sbpf(functions, entries[args.entry], args.output, args.platform_tools)
+            print(f"Built {args.output}")
             return 0
         if stream and args.command in ("build", "emit-c"):
             from .native_stream import emit_stream

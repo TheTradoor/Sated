@@ -24,11 +24,23 @@ class NativeModule:
     def __init__(self, folder, source, entry):
         self.functions = load(source)
         c = Path(folder, "module.c")
-        c.write_text(emit(self.functions, self.functions[entry]), encoding="utf-8")
+        code = emit(self.functions, self.functions[entry])
+        # Refuse to call generated C if its context no longer matches this FFI binding.
+        layout = ["#include <stddef.h>", "size_t ctx_size(void) { return sizeof(SatedContext); }"]
+        for field, _ in Context._fields_:
+            layout.append(f"size_t ctx_offset_{field}(void) {{ return offsetof(SatedContext, {field}); }}")
+        c.write_text(code + "\n".join(layout), encoding="utf-8")
         shared = Path(folder, "module.so")
         subprocess.run([CC, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", "-pedantic",
                         "-fPIC", "-shared", str(c), "-o", str(shared)], check=True)
         lib = ct.CDLL(str(shared))
+        for symbol, expected in [("ctx_size", ct.sizeof(Context)),
+                                 *((f"ctx_offset_{field}", getattr(Context, field).offset)
+                                   for field, _ in Context._fields_)]:
+            read_layout = getattr(lib, symbol)
+            read_layout.restype = ct.c_size_t
+            if read_layout() != expected:
+                raise AssertionError(f"native context ABI mismatch at {symbol}")
         self.native = {}
         for name, fn in self.functions.items():
             implementation = getattr(lib, f"sated_fn_{name}")

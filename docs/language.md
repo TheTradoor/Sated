@@ -1,4 +1,4 @@
-# Language reference · 0.1.0-alpha.16
+# Language reference · 0.1.0-alpha.17
 
 ## Files, names and grammar
 
@@ -16,8 +16,9 @@ function     = "fn", name, "(", [ params ], ")", "->", type,
                { "requires", expr, ";" }, { "ensures", expr, ";" },
                "{", { "let", name, "=", expr, ";" }, expr, "}" ;
 params       = name, ":", type, { ",", name, ":", type } ;
-scalar       = "u8" | "u16" | "bool" ;
-type         = scalar | "text" | typeName | "list", "<", scalar, ">" ;
+listElement  = "u8" | "u16" | "bool" ;
+scalar       = listElement | "u64" | "u128" ;
+type         = scalar | "text" | typeName | "list", "<", listElement, ">" ;
 expr         = disjunction ;
 disjunction  = conjunction, { "||", conjunction } ;
 conjunction  = equality, { "&&", equality } ;
@@ -27,7 +28,7 @@ sum          = product, { ( "+" | "-" ), product } ;
 product      = unary, { ( "*" | "/" | "%" ), unary } ;
 unary        = "!", unary | atom, { postfix } ;
 postfix      = "[", expr, "]" | ".", memberName, [ "(", [ expr, { ",", expr } ], ")" ] ;
-atom         = string | number | wordLiteral | "[", scalar, ":", [expr, { ",", expr }], "]"
+atom         = string | number | wordLiteral | "[", listElement, ":", [expr, { ",", expr }], "]"
              | "true" | "false" | name | "result"
              | name, "(", [ expr, { ",", expr } ], ")"
              | "(", expr, ")"
@@ -64,11 +65,11 @@ Parameters and local bindings are immutable. A local can read the parameters and
 
 ## Words and typed lists
 
-A `u16` holds 0 through 65,535. Write `640u16` for a word literal. Unsuffixed source numbers remain bytes. Use `x.u16` to widen a byte and `x.u8` to narrow a word. Narrowing 256 raises `u8 overflow`. The arithmetic operators require matching widths. CLI numbers use plain decimal for either width.
+A `u16` holds 0 through 65,535. Write `640u16` for a word literal. Unsuffixed source numbers remain bytes. Use `x.u16` to widen a byte and `x.u8` to narrow a word. Narrowing 256 raises `u8 overflow`. The arithmetic operators require matching widths. CLI numbers use plain decimal for every width. A `u64` holds 0 through 2⁶⁴ − 1 and a `u128` holds 0 through 2¹²⁸ − 1. Add a width suffix to a source literal, such as `18446744073709551616u128`. Use `a.u128 * b.u128` for a full-width product of two `u64` inputs. Converting the result back with `.u64` checks that it fits. Native programs using wide integers require GCC or Clang with 128-bit integer support.
 
-A `list<T>` holds 0–255 immutable elements of one scalar type. Use `[u16:]` for an empty word list, `[u16: 200u16, 180u16]` for a word list, or `[bool: true, false]` for flags. The type is explicit even when the list is empty. Elements evaluate from left to right. A list can be passed, returned, bound to a local, selected by an `if`, or used as a fold accumulator. Equality compares elements in order. Nested lists are outside this version's grammar.
+A `list<T>` holds 0–255 immutable elements of type `u8`, `u16`, or `bool`. Use `[u16:]` for an empty word list, `[u16: 200u16, 180u16]` for a word list, or `[bool: true, false]` for flags. The type is explicit even when the list is empty. Elements evaluate from left to right. A list can be passed, returned, bound to a local, selected by an `if`, or used as a fold accumulator. Equality compares elements in order. Nested lists are outside this version's grammar.
 
-`xs.length` returns a byte. `xs[i]` accepts a byte or word index. Index zero selects the first element. An index greater than or equal to the length raises `list index out of bounds` at the opening bracket. For a CLI argument use compact spelling such as `'[200,180,260]'`, `'[]'`, or `'[true,false]'`. The shell quotes keep the list together. Spaces, trailing commas, out-of-range elements, and lists longer than 255 are rejected with exit 2. The output uses the same compact spelling.
+`xs.length` returns a byte. `xs[i]` accepts an unsigned integer index. Index zero selects the first element. An index greater than or equal to the length raises `list index out of bounds` at the opening bracket. For a CLI argument use compact spelling such as `'[200,180,260]'`, `'[]'`, or `'[true,false]'`. The shell quotes keep the list together. Spaces, trailing commas, out-of-range elements, and lists longer than 255 are rejected with exit 2. The output uses the same compact spelling.
 
 ## Text, records and variants
 
@@ -81,7 +82,7 @@ A `text` contains at most 65,535 UTF-8 bytes. A source literal uses double quote
 | `s.before(d)`, `s.after(d)` | Text before or after the first occurrence. For a missing delimiter the results are the whole input and empty text respectively. All three delimiter methods require exactly one Unicode scalar. |
 | `s.fits_u16`, `s.to_u16` | Test or convert a canonical ASCII decimal in the range 0–65,535. Only zero may start with `0`. Signs and whitespace fail. Invalid conversion raises a runtime fault. |
 
-Declare a named type before its first use. Its name starts with an uppercase ASCII letter. A `record` has 1–16 distinct, ordered fields of type `bool`, `u8`, `u16`, or `text`. For `record Attendance(name: text, count: u16)`, construct `Attendance("José", 260u16)` and read `.name` or `.count`. Records of different named types cannot be substituted for each other.
+Declare a named type before its first use. Its name starts with an uppercase ASCII letter. A `record` has 1–16 distinct, ordered fields of a scalar type or `text`. For `record Attendance(name: text, count: u16)`, construct `Attendance("José", 260u16)` and read `.name` or `.count`. Records of different named types cannot be substituted for each other.
 
 A `variant` declares 1–16 distinct alternatives, each with one payload. Payloads may also be a previously declared record. For `variant ReadRow(ok: Attendance, err: RowError)`, construct `ReadRow.ok(value)` or `ReadRow.err(error)`. Use `v.is_ok` or `v.is_err` to check the active alternative before accessing its payload. Accessing an inactive alternative raises a runtime fault. Alternative names beginning with `is_` are reserved. Equality compares the active alternative and payload, or all fields for a record.
 
@@ -91,7 +92,7 @@ The [attendance row parser](../examples/attendance_row.sated) checks for a comma
 
 ## Bounded iteration
 
-`fold day in days from total = 0 { step }` evaluates `days` and the initial `0` once, from left to right. The count accepts either integer width. The index has the same width as the count. The step runs with `day` starting at zero and ending just before the count. Each step returns the next `total`. The last value becomes the value of the whole expression. A count of zero still evaluates the initial value and skips the step.
+`fold day in days from total = 0 { step }` evaluates `days` and the initial `0` once, from left to right. The count accepts any unsigned integer width. The index has the same width as the count. The step runs with `day` starting at zero and ending just before the count. Each step returns the next `total`. The last value becomes the value of the whole expression. A count of zero still evaluates the initial value and skips the step.
 
 The initial value may have any supported type. The step must return that same type. The two names are visible only inside the step and must be distinct from each other and from active value bindings. A step can use an enclosing parameter or accumulator. Checks apply to unreachable steps as well. Conditional and short-circuit evaluation still skip unused expressions. The [workday example](../examples/schedule.sated) counts Monday through Friday and skips the weekend.
 
@@ -127,7 +128,7 @@ CLI integer inputs use unsuffixed decimal spelling and lowercase `true` or `fals
 
 ## Proving a scalar contract
 
-`sated prove FILE ENTRY [--witness VALUE ...] [--emit-lean]` checks one function with Lean 4.19.0. It handles `u8`, `u16`, `bool` and `text`, literals, parameters, eager local bindings, checked integer conversions, addition, subtraction, comparisons, boolean operators, and `if`. Select a directly imported function by its qualified entry name. Calls can target functions in the same module or its imports. These four types and named records can be entry parameters. Helpers and return values can also use variants, including variants carrying records. The proof covers record constructors, field access and equality across every field. Folds, multiplication, division, remainder and lists still give exit 3.
+`sated prove FILE ENTRY [--witness VALUE ...] [--emit-lean]` checks one function with Lean 4.19.0. It handles `u8`, `u16`, `u64`, `u128`, `bool` and `text`, literals, parameters, eager local bindings, checked integer conversions, addition, subtraction, comparisons, boolean operators, and `if`. Select a directly imported function by its qualified entry name. Calls can target functions in the same module or its imports. These types and named records can be entry parameters. Helpers and return values can also use variants, including variants carrying records. The proof covers record constructors, field access and equality across every field. Folds, multiplication, division, remainder and lists still give exit 3.
 
 Text supports exact equality and inequality, `.length` (Unicode scalar count) and `.byte_length` (UTF-8 byte count). Equality preserves the original sequence of scalars, including combining marks. The generated theorem quantifies over Lean strings of up to 65,535 UTF-8 bytes and checks the relationship between the two lengths. For `contains`, `before` and `after`, the proof checks that the delimiter has exactly one Unicode scalar and uses its first occurrence. The prover also models canonical ASCII decimal text. Guard `to_u16` with `fits_u16` when the input may be invalid. Use `examples/industry/label.sated` to try a byte-limited field.
 
@@ -159,7 +160,7 @@ On success the writer emits one compact UTF-8 JSON value followed by LF. A named
 
 ## Reading the verifier
 
-A `u8` has 256 values, a `u16` has 65,536, and a `bool` has two. Entries with list, text, record or variant parameters return `INCONCLUSIVE` (exit 3) from `verify` and `compare` because this enumerator only supports scalar parameters. Lists constructed inside scalar-input entries are supported. Multiply the parameter domain sizes to find the number of input tuples. A parameterless function has one tuple. Tuples follow declaration order, with the last parameter changing fastest. Integers are ascending. Booleans enumerate `false` then `true`. The first witness can be replayed with `run`.
+A `u8` has 256 values, a `u16` has 65,536, and a `bool` has two. Entries with `u64`, `u128`, list, text, record or variant parameters return `INCONCLUSIVE` (exit 3) from `verify` and `compare` because this enumerator supports `u8`, `u16` and `bool` parameters. Lists constructed inside scalar-input entries are supported. Multiply the parameter domain sizes to find the number of input tuples. A parameterless function has one tuple. Tuples follow declaration order, with the last parameter changing fastest. Integers are ascending. Booleans enumerate `false` then `true`. The first witness can be replayed with `run`.
 
 | Output | Interpretation |
 | --- | --- |
@@ -184,3 +185,5 @@ An unannotated function can pass verification. In that case the observation is s
 | Memory and effects | Three scalar types, bounded text and scalar lists, records, variants, local values, bounded folds, and pure calls. Functions are pure. File and standard-stream I/O occurs at an explicit stream entry. |
 
 Exit status 0 means the command succeeded. Status 1 indicates a program fault, contract violation, divergent result, or vacuous check. Status 2 reports syntax, types, arguments, file handling, or build errors. Status 3 means evaluation ran out of budget or the domain was too large. Compiled executables use the same success, argument, contract and budget statuses. Both execution modes report file, line and column for faults in programs loaded from disk.
+
+See [Solana sBPF](sbpf.md) for the executable ABI, supported entry types and VM checks.

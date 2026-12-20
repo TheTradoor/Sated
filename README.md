@@ -2,13 +2,15 @@
 
 **Specification, Analysis, Testing, Execution, and Diagnostics**
 
-Language preview candidate · 0.1.0-alpha.16
+Language preview candidate · 0.1.0-alpha.17
 
 In English, *sated* means fully satisfied. In Sated, a function contract describes what a successful call must satisfy.
 
 Write a rule next to the function that implements it. Run it on one input, check every input of a small type, prove a contract with Lean, or compare two implementations and get the first value where they disagree.
 
-Sated source lives in `.sated` files. This kit includes the language grammar, type checker, interpreter, finite-domain verifier, equivalence checker, and a compiler that emits C99. The tools are written in Python. Programs use Sated syntax. The native executable runs on its own after compilation.
+Sated source lives in `.sated` files. This kit includes the language grammar, type checker, interpreter, finite-domain verifier, equivalence checker, and compilers for host executables and Solana sBPF v3. The tools are written in Python. Programs use Sated syntax. The native executable runs on its own after compilation.
+
+Build the 14-operation finance example with `sated build examples/solana/finance.sated dispatch --target sbpf -o finance.so`. The vault path uses 54 CU in the pinned LiteSVM replay. The same dispatcher averages 753.043 CU across all 14 operations. See the [toolchain setup, measurements and replay commands](docs/sbpf.md).
 
 ## Try it from this repo
 
@@ -130,7 +132,7 @@ The starter includes `src/main.sated`, `tests/main.satedtest`, and a README that
 
 ## Run Sated from any project folder
 
-The source ZIP includes `sated.pyz`, a single-file CLI. The local release gate also writes this file separately as `Sated-0.1.0-alpha.16.pyz`. Keep the file anywhere and pass it to Python 3.12 or 3.13. The interpreter and verifier need only Python’s standard library. A native build also needs a C99 compiler named `cc`.
+The source ZIP includes `sated.pyz`, a single-file CLI. The local release gate also writes this file separately as `Sated-0.1.0-alpha.17.pyz`. Keep the file anywhere and pass it to Python 3.12 or 3.13. The interpreter and verifier need only Python’s standard library. A native build also needs a C99 compiler named `cc`.
 
 From the extracted ZIP, try the included workday calculator:
 

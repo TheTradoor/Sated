@@ -1,0 +1,189 @@
+"""Lower a checked Sated function to a Solana sBPF v3 program with a fixed word ABI."""
+from dataclasses import replace
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+from .native import Emitter
+from .native_values import c_symbol, ctype, declarations
+from .native_wide import WIDE_TYPES
+from .runtime import CALL_BUDGET
+from .syntax import MAX_INTEGER, SatedError
+
+LINKER_SCRIPT = """
+PHDRS { rodata PT_LOAD FLAGS(4); text PT_LOAD FLAGS(1); }
+SECTIONS {
+  . = 0;
+  .rodata : { QUAD(0); *(.rodata*) *(.data.rel.ro*) . = ALIGN(8); } :rodata
+  . = 0x100000000;
+  .text : { *(.text*) } :text
+  /DISCARD/ : { *(.eh_frame*) *(.dynamic*) *(.dynsym*) *(.dynstr*) *(.rel.*) *(.gnu.hash*) *(.hash*) *(.comment*) }
+}
+"""
+
+CONTEXT = """
+typedef struct { int remaining, status, result, boolean; } SatedContext;
+static inline int sated_error(SatedContext *ctx, int code, const char *file,
+                              int line, int col, const char *message) {
+    ctx->status = code;
+    return 0;
+}
+static inline void sated_save_wide(SatedContext *ctx, SatedU128 value) {}
+static inline int sated_div(int a, int b) { return a / b; }
+static inline int sated_rem(int a, int b) { return a % b; }
+"""
+
+
+def abi_fields(functions, ty, at):
+    if ty in ("u64", "u128"):
+        return [(None, ty)]
+    schema = functions.types.get(ty)
+    if schema and schema.kind == "record" and all(t in ("u64", "u128") for t in schema.fields.values()):
+        return list(schema.fields.items())
+    raise SatedError("sBPF ABI expects u64, u128 or flat records of these integers", at)
+
+
+def emit_sbpf(functions, entry):
+    inputs = [abi_fields(functions, ty, token) for token, ty in entry.params]
+    outputs = abi_fields(functions, entry.returns, entry.name)
+    reachable = {}
+    types = {}
+
+    def include_type(ty, at):
+        if ty in MAX_INTEGER or ty == "bool" or ty in types:
+            return
+        schema = functions.types.get(ty)
+        if schema is None:
+            raise SatedError(f"sBPF does not support '{ty}'", at)
+        for field_type in schema.fields.values():
+            include_type(field_type, at)
+        types[ty] = schema
+
+    def visit(node):
+        include_type(node.ty, node.at)
+        if node.kind == "call":
+            include_function(functions[node.at.text])
+        for child in node.children:
+            visit(child)
+
+    def include_function(fn):
+        if fn.name.text in reachable:
+            return
+        for token, ty in fn.params:
+            include_type(ty, token)
+        for expr in (*fn.requires, *fn.ensures, *(e for _, e in fn.locals), fn.body):
+            visit(expr)
+        reachable[fn.name.text] = fn
+
+    include_function(entry)
+    parts = [WIDE_TYPES, CONTEXT, declarations(types, printing=False)]
+    for fn in reachable.values():
+        if fn is entry:
+            continue
+        parts.append("static __attribute__((always_inline)) inline " + Emitter(types, fn.returns).function(fn))
+
+    # Solana's aligned loader ABI reserves 10,240 growth bytes after account data.
+    # The validated lengths below make all following offsets independent of instruction contents.
+    def width(fields):
+        return sum(2 if ty == "u128" else 1 for _, ty in fields)
+
+    out_words = width(outputs)
+    size_at = 12 + out_words + 10240 // 8 + 1
+    first = size_at + 1
+    words = sum(map(width, inputs))
+    pid = first + words
+    lines = ["uint64_t entrypoint(uint64_t *buf) {",
+             "  const unsigned char *bytes = (const unsigned char *)buf;",
+             f"  if (buf[0] != 1 || bytes[8] != 255 || !bytes[10] || buf[11] != {8*out_words}) return 1;",
+             f"  if (buf[{size_at}] != {8*words}) return 1;",
+             f"  for (int j = 0; j < 4; ++j) if (buf[6+j] != buf[{pid}+j]) return 1;"]
+    args = ["&ctx"]
+    offset = first
+    word_at = {}
+    for (token, ty), fields in zip(entry.params, inputs):
+        values = []
+        for field, field_type in fields:
+            value = f"buf[{offset}]"
+            offset += 1
+            if field_type == "u128":
+                value = f"(((SatedU128)buf[{offset}] << 64) | {value})"
+                offset += 1
+            else:
+                word_at[token.text, field] = value
+            values.append(value)
+        args.append(values[0] if fields[0][0] is None else f"({ctype(ty)}){{{', '.join(values)}}}")
+
+    def emit_path(name, body, attribute):
+        # Keep all Sated contracts, local evaluation and budget accounting in each path.
+        path = replace(entry, name=replace(entry.name, text="::" + name), body=body)
+        parts.append("static __attribute__((always_inline)) inline " + Emitter(types, path.returns).function(path))
+        code = [f"static __attribute__(({attribute})) uint64_t {name}(uint64_t *buf) {{",
+                f"  SatedContext ctx = {{.remaining = {CALL_BUDGET}}};",
+                f"  {ctype(path.returns)} result = sated_fn_{c_symbol(path.name.text)}({', '.join(args)});",
+                "  if (ctx.status) return 1;"]
+        index = 12
+        for field, field_type in outputs:
+            value = f"result.f_{field}" if field is not None else "result"
+            code.append(f"  buf[{index}] = (uint64_t){value};")
+            index += 1
+            if field_type == "u128":
+                code.append(f"  buf[{index}] = (uint64_t)({value} >> 64);")
+                index += 1
+        parts.append("\n".join(code + ["  return 0;", "}"]))
+
+    # Outline the fallback of a word-tag dispatch. On a register-constrained VM this
+    # keeps the first branch from paying for spills and reloads used only in other arms.
+    condition = None
+    if entry.body.kind == "if" and not entry.locals:
+        test, yes, no = entry.body.children
+        if test.at.text == "==" and test.children[1].kind == "literal":
+            lhs, rhs = test.children
+            if lhs.kind == "name":
+                word = word_at.get((lhs.at.text, None))
+            elif lhs.kind == "field" and lhs.children[0].kind == "name":
+                word = word_at.get((lhs.children[0].at.text, lhs.at.text))
+            else:
+                word = None
+            if word and rhs.ty == "u64":
+                condition = f"{word} == UINT64_C({int(rhs.at.text.partition('u')[0])})"
+    if condition:
+        emit_path("sated_path_first", yes, "always_inline")
+        emit_path("sated_path_rest", no, "noinline")
+        lines.append(f"  if ({condition}) return sated_path_first(buf);")
+        lines.append("  return sated_path_rest(buf);")
+    else:
+        emit_path("sated_path_entry", entry.body, "always_inline")
+        lines.append("  return sated_path_entry(buf);")
+    parts.extend(["\n".join(lines + ["}"]), ""])
+    return "\n".join(parts)
+
+
+def build_sbpf(functions, entry, output, platform):
+    if any(output.resolve() == source or (output.exists() and output.samefile(source))
+           for source in functions.sources):
+        raise SatedError("choose an output different from the source file")
+    source = emit_sbpf(functions, entry)
+    root = Path(platform or os.environ.get("SATED_PLATFORM_TOOLS", "")).resolve()
+    llvm = root / "llvm"
+    clang = llvm / "bin/clang"
+    libs = list((root / "rust/lib/rustlib/sbpfv3-solana-solana/lib").glob("libcompiler_builtins-*.rlib"))
+    if not clang.is_file() or len(libs) != 1:
+        raise SatedError("sBPF build needs Anza platform-tools v1.57 via --platform-tools or SATED_PLATFORM_TOOLS")
+    with tempfile.TemporaryDirectory(prefix=".sated-sbpf-", dir=output.parent) as tmp:
+        work = Path(tmp).resolve()
+        (work / "program.c").write_text(source)
+        (work / "program.ld").write_text(LINKER_SCRIPT)
+        commands = [
+            [clang, "-target", "sbpfv3", "-mcpu=v3", "-O3", "-ffreestanding", "-fno-builtin",
+             "-fno-jump-tables", "-ffunction-sections", "-fdata-sections", "-c", "program.c", "-o", "program.o"],
+            [llvm / "bin/ld.lld", "--no-undefined", "-z", "notext", "-shared", "-Bsymbolic", "--entry",
+             "entrypoint", "-T", "program.ld", "--gc-sections", "--strip-all", "-L", llvm / "lib/sbpfv3",
+             "-o", "full.so", "program.o", "-lc", libs[0]],
+            [llvm / "bin/llvm-objcopy", "--strip-sections", "full.so", "program.so"],
+        ]
+        for command in commands:
+            result = subprocess.run(command, cwd=work)
+            if result.returncode:
+                raise SatedError(f"{command[0].name} failed (exit {result.returncode})")
+        os.replace(work / "program.so", output)

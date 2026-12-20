@@ -17,6 +17,10 @@ def ctype(ty):
         return "SatedText"
     if element_type(ty):
         return "SatedList"
+    if ty == "u64":
+        return "uint64_t"
+    if ty == "u128":
+        return "SatedU128"
     if ty in MAX_INTEGER or ty == "bool":
         return "int"
     return "SatedUser_" + c_symbol(ty)
@@ -27,7 +31,7 @@ def equal(ty, a, b):
         return f"sated_text_equal({a}, {b})"
     if element_type(ty):
         return f"sated_equal(&{a}, &{b})"
-    if ctype(ty) == "int":
+    if ty in MAX_INTEGER or ty == "bool":
         return f"({a} == {b})"
     return f"sated_equal_{c_symbol(ty)}({a}, {b})"
 
@@ -37,12 +41,14 @@ def print_value(ty, value, out="stdout"):
         return f"sated_print_text({out}, {value});"
     if ty == "bool":
         return f'fputs({value} ? "true" : "false", {out});'
+    if ty in ("u64", "u128"):
+        return f"sated_print_wide({out}, {value});"
     if ty in MAX_INTEGER:
         return f'fprintf({out}, "%d", {value});'
     return f"sated_print_{c_symbol(ty)}({out}, {value});"
 
 
-def declarations(types):
+def declarations(types, *, printing=True):
     lines = []
     for name, schema in types.items():
         typ = ctype(name)
@@ -62,6 +68,8 @@ def declarations(types):
             tests = [equal(ty, f"a.f_{k}", f"b.f_{k}") for k, ty in fields.items()]
             lines.append("    return " + " && ".join(tests) + ";")
         lines.append("}")
+        if not printing:
+            continue
         lines.append(f"static inline void sated_print_{c_symbol(name)}(FILE *out, {typ} a) {{")
         lines.append("    fputc('{', out);")
         for i, (key, ty) in enumerate(fields.items()):
