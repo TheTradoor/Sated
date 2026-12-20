@@ -45,11 +45,11 @@ def main():
         # The pinned generator alternates application draws (even case IDs)
         # and full-width draws (odd IDs). load() returns values in case-ID order.
         wide = compare(candidate["5"][1::2], base["5"][1::2])
-        if wide["cases"] != 5000 or wide["sated"]["p95"] > 466:
-            raise ValueError("expected 5,000 full-width add_liquidity cases with P95 at or below 466 CU")
+        if wide["cases"] != 5000 or wide["sated"]["p95"] > 464:
+            raise ValueError("expected 5,000 full-width add_liquidity cases with P95 at or below 464 CU")
         ops["5"]["full_width"] = wide
-        if ops["8"]["sated"]["mean"] > 600:
-            raise ValueError("fee schedule must average at most 600 CU on each corpus")
+        if sum(candidate["8"]) >= sum(base["8"]):
+            raise ValueError("fee schedule must beat the matched Rootbit mean on each corpus")
         overall = compare(sum(candidate.values(), []), sum(base.values(), []))
         if overall["sated"]["mean"] >= overall["rootbit"]["mean"]:
             raise ValueError("Sated must beat the matched Rootbit mean over all 14 operations")
