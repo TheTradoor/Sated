@@ -194,6 +194,10 @@ def evaluate(extracted, workspace):
                            (["verify", schedule], "PASS workdays: 256 admitted, 0 excluded, 256 total")]:
         if capture(cli + args, workspace).stdout.strip() != expected:
             raise RuntimeError(f"portable CLI produced unexpected output for {args}")
+    liquidity = extracted / "examples/solana/liquidity_proof.sated"
+    rounded = capture(cli + ["prove", liquidity, "muldiv_up", "--witness", "5", "7", "3"], workspace)
+    if not rounded.stdout.startswith("PROVED muldiv_up:"):
+        raise RuntimeError(f"packaged muldiv proof failed: {rounded.stdout}")
     voucher = str(extracted / "examples/portable/voucher.sated")
     rule = capture(cli + ["prove", voucher, "transition", "--witness", "0", "true", "true", "false"], workspace)
     if not rule.stdout.startswith("PROVED transition:"):
