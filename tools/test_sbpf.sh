@@ -17,6 +17,8 @@ cp "$root/tests/sbpf_accounts.rs" "$out/harness/src/bin/sated_accounts.rs"
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$out/target}
 cargo build --release --locked --manifest-path "$out/harness/Cargo.toml" --bin decisions --bin wide --bin sated_accounts
 cd "$root"
+python -m sated build examples/portable/inventory.sated reserve --target sbpf -o "$out/reserve.so"
+"$CARGO_TARGET_DIR/release/sated_accounts" "$out/reserve.so" --reserve
 python -m sated build examples/solana/finance.sated dispatch --target sbpf -o "$out/bin/c/full.so"
 python "$baseline/rootbit.py" --compact-errors "$baseline/compare/full.root" -o "$out/bin/rootbit/full.so"
 for op in add sub mul div rem muldiv muldiv_up muldiv_strict pow_scaled; do

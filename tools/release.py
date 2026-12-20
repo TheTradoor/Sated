@@ -194,6 +194,15 @@ def evaluate(extracted, workspace):
                            (["verify", schedule], "PASS workdays: 256 admitted, 0 excluded, 256 total")]:
         if capture(cli + args, workspace).stdout.strip() != expected:
             raise RuntimeError(f"portable CLI produced unexpected output for {args}")
+    inventory = str(extracted / "examples/portable/inventory.sated")
+    reserve = cli + ["run", inventory, "reserve"]
+    good = capture(reserve + ["12", "5", "--engine", "ir"], workspace)
+    bad = capture(reserve + ["5", "12", "--engine", "ir"], workspace, expected=1)
+    if good.stdout != "7\n" or good.stderr or bad.stdout or "precondition failed in reserve" not in bad.stderr:
+        raise RuntimeError("packaged IR reservation did not return 7 or reject an overbooking")
+    proved = capture(cli + ["prove", inventory, "reserve", "--witness", "12", "5"], workspace)
+    if not proved.stdout.startswith("PROVED reserve:"):
+        raise RuntimeError(f"packaged reservation proof failed: {proved.stdout}")
     shipping = str(extracted / "examples/shipping.sated")
     proof = capture(cli + ["prove", shipping, "after_shipment", "--witness", "120", "35"], workspace)
     if proof.stderr or "4,294,967,296 typed inputs" not in proof.stdout:
@@ -327,7 +336,7 @@ def release(destination):
         cli_path = workspace / f"{stem}.pyz"
         cli_path.write_bytes((extracted / "sated.pyz").read_bytes())
         report["portable_cli"] = {"name": cli_path.name, "sha256": hashlib.sha256(cli_path.read_bytes()).hexdigest(),
-                                  "checks": ["installed sated command", "version", "run", "verify", "prove shipping and booking contracts", "native build and run", "test and negative control", "init project and test"]}
+                                  "checks": ["installed sated command", "version", "run", "IR reservation and source proof", "verify", "prove shipping and booking contracts", "native build and run", "test and negative control", "init project and test"]}
         receipt = workspace / f"{stem}-checks.json"
         receipt.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         for artifact in (zip_path, cli_path, receipt):
