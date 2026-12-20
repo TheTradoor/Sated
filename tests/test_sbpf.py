@@ -67,6 +67,22 @@ class MachineWords(unittest.TestCase):
         self.file.write_text(f"fn invalid()->u128 {{ {U128+1}u128 }}")
         self.assertIn("expected a decimal u128", self.cli("check", self.file, code=2))
 
+    def test_muldiv_lowering_requires_word_bounds(self):
+        from sated.checker import load
+        from sated.sbpf import emit_sbpf
+
+        functions = load("""
+            fn biased(a:u64,b:u64,c:u64,d:u64)->u64 { ((a.u128*b.u128+c.u128)/d.u128).u64 }
+            fn wide_factor(a:u128,b:u64,d:u64)->u64 { (a*b.u128/d.u128).u64 }
+            fn wide_bias(a:u64,b:u64,c:u128,d:u64)->u64 { ((a.u128*b.u128+c)/d.u128).u64 }
+            fn wide_divisor(a:u64,b:u64,d:u128)->u64 { (a.u128*b.u128/d).u64 }
+            fn wide_result(a:u64,b:u64,d:u64)->u128 { a.u128*b.u128/d.u128 }
+        """)
+        for name, fn in functions.items():
+            with self.subTest(entry=name):
+                source = emit_sbpf(functions, fn)
+                self.assertEqual("= sated_muldiv_word(" in source, name == "biased")
+
     def test_sbpf_build_failures_preserve_files(self):
         out = self.work / "program.so"
         out.write_bytes(b"existing")

@@ -52,6 +52,26 @@ fn main() {
         println!("{count} checked inventory reservations");
         return;
     }
+    if args[1] == "--muldiv" || args[1] == "--muldiv-up" {
+        let round_up = args[1] == "--muldiv-up";
+        let m = u64::MAX;
+        for (a, b, d) in [
+            (0u64, m, 0u64), (m, m, 0), (0, m, m), (m, m, 1),
+            (m, m, m), (m - 1, m - 1, m - 2), (1 << 63, 2, 1),
+            (m / 2, 2, 3), (m / 2, 2, 4), (1 << 32, 1 << 32, 2),
+        ] {
+            let n = u128::from(a) * u128::from(b);
+            let divisor = u128::from(d);
+            let expected = n.checked_div(divisor).and_then(|q| {
+                let rounded = q + u128::from(round_up && n % divisor != 0);
+                u64::try_from(rounded).ok().map(|v| u128::from(v).to_le_bytes().to_vec())
+            });
+            let input = [a.to_le_bytes(), b.to_le_bytes(), d.to_le_bytes()].concat();
+            run(&format!("{}({a},{b},{d})", args[1]), pid, 16, rw(), input, expected);
+        }
+        println!("{count} checked {} boundary transactions", args[1]);
+        return;
+    }
     if args[1] == "--division" {
         // Test every possible normalization distance of a two-digit denominator.
         // High words around d exercise both fitting and full-width quotients.
@@ -67,7 +87,8 @@ fn main() {
         divisors.dedup();
         for d in divisors {
             let word = d as u64;
-            for hi in [0, 1, word.saturating_sub(1), word, word.saturating_add(1), u64::MAX] {
+            for hi in [0, 1, (1 << 32) - 1, 1 << 32, (1 << 32) + 1,
+                       word.saturating_sub(1), word, word.saturating_add(1), u64::MAX] {
                 for lo in [0, 1, u32::MAX as u64, 1u64 << 63, u64::MAX] {
                     let a = (u128::from(hi) << 64) | u128::from(lo);
                     let expected = a.checked_div(d).map(|q| q.to_le_bytes().to_vec());

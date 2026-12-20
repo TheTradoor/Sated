@@ -36,6 +36,47 @@ static inline int sated_rem(int a, int b) { return a % b; }
 """
 
 
+def word_muldiv_operands(node):
+    """Match ((wide(a) * wide(b) [+ wide(bias)]) / wide(d)).u64."""
+    def widened_word(value):
+        return (value.kind == "cast" and value.ty == "u128"
+                and value.children[0].ty in ("u8", "u16", "u64"))
+
+    if node.kind != "cast" or node.ty != "u64":
+        return None
+    quotient = node.children[0]
+    if quotient.kind != "binary" or quotient.at.text != "/":
+        return None
+    product, divisor = quotient.children
+    if not widened_word(divisor):
+        return None
+    bias = None
+    if product.kind == "binary" and product.at.text == "+":
+        product, addend = product.children
+        if not widened_word(addend):
+            return None
+        bias = addend.children[0]
+    if product.kind != "binary" or product.at.text != "*" or not all(map(widened_word, product.children)):
+        return None
+    a, b = product.children
+    return a.children[0], b.children[0], bias, divisor.children[0]
+
+
+class SbpfEmitter(Emitter):
+    def expr(self, node):
+        operands = word_muldiv_operands(node)
+        if operands is None:
+            return super().expr(node)
+        # Evaluate each source operand in order, including any calls and faults.
+        a, b, bias, d = operands
+        left, right = self.expr(a), self.expr(b)
+        addend = self.expr(bias) if bias is not None else "0"
+        divisor = self.expr(d)
+        result = self.temp(f"sated_muldiv_word({left}, {right}, {addend}, {divisor}, &ctx->status)", "u64")
+        self.write(f"if (ctx->status) return {self.zero};")
+        return result
+
+
 def abi_fields(functions, ty, at):
     if ty in ("u64", "u128"):
         return [(None, ty)]
@@ -82,7 +123,7 @@ def emit_sbpf(functions, entry):
     for fn in reachable.values():
         if fn is entry:
             continue
-        parts.append("static __attribute__((always_inline)) inline " + Emitter(types, fn.returns).function(fn))
+        parts.append("static __attribute__((always_inline)) inline " + SbpfEmitter(types, fn.returns).function(fn))
 
     # Solana's aligned loader ABI reserves 10,240 growth bytes after account data.
     # The validated lengths below make all following offsets independent of instruction contents.
@@ -118,7 +159,7 @@ def emit_sbpf(functions, entry):
     def emit_path(name, body, attribute):
         # Keep all Sated contracts, local evaluation and budget accounting in each path.
         path = replace(entry, name=replace(entry.name, text="::" + name), body=body)
-        parts.append("static __attribute__((always_inline)) inline " + Emitter(types, path.returns).function(path))
+        parts.append("static __attribute__((always_inline)) inline " + SbpfEmitter(types, path.returns).function(path))
         code = [f"static __attribute__(({attribute})) uint64_t {name}(uint64_t *buf) {{",
                 f"  SatedContext ctx = {{.remaining = {CALL_BUDGET}}};",
                 f"  {ctype(path.returns)} result = sated_fn_{c_symbol(path.name.text)}({', '.join(args)});",
