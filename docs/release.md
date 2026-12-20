@@ -31,7 +31,9 @@ Run `python3 tools/release.py --output-dir dist` at the root of the kit on Linux
 
 16. **Text contracts.** Prove the UTF-8 label rule and the inspection error code from the extracted kit. Pass three `é` characters to the broken four-byte rule and check that it reports a counterexample.
 
-The candidate is built in temporary storage. Test or compiler failures before promotion leave existing outputs alone. A receipt records the version, ZIP digest, tested Python/compiler/platform, unit-test count, skipped count, and results of the example commands. Match the receipt's SHA-256 digest with `sha256sum Sated-0.1.0-alpha.15.zip` on Linux. The digest identifies the exact archive bytes.
+17. **Record contracts.** From the extracted kit, prove the modular row reader and pass an invalid count on row 42 to the broken example. Check that the counterexample includes the incorrect row, field and error code.
+
+The candidate is built in temporary storage. Test or compiler failures before promotion leave existing outputs alone. A receipt records the version, ZIP digest, tested Python/compiler/platform, unit-test count, skipped count, and results of the example commands. Match the receipt's SHA-256 digest with `sha256sum Sated-0.1.0-alpha.16.zip` on Linux. The digest identifies the exact archive bytes.
 
 The ZIP has deterministic contents for the same packaged files and packaging runtime. The receipt describes a particular environment and can change between checks. It is unsigned. Test results establish behavior for the checks listed. A compiler bug elsewhere, an incomplete specification, and platform-specific behavior remain possible.
 
