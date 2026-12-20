@@ -40,6 +40,18 @@ fn main() {
         count += 1;
     };
     let rw = || vec![AccountMeta::new(key, false)];
+    if args[1] == "--reserve" {
+        let amounts = [0, 1, 5, 12, u64::MAX - 1, u64::MAX];
+        for available in amounts {
+            for requested in amounts {
+                let input = [available.to_le_bytes(), requested.to_le_bytes()].concat();
+                let expected = available.checked_sub(requested).map(|n| n.to_le_bytes().to_vec());
+                run(&format!("reserve({available}, {requested})"), pid, 8, rw(), input, expected);
+            }
+        }
+        println!("{count} checked inventory reservations");
+        return;
+    }
     if args[1] == "--division" {
         // Test every possible normalization distance of a two-digit denominator.
         // High words around d exercise both fitting and full-width quotients.
