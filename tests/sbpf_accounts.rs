@@ -1,4 +1,5 @@
 // Run alongside the unmodified, locked Rootbit benchmark in the same LiteSVM version.
+use std::io::Write;
 use litesvm::LiteSVM;
 use solana_account::Account;
 use solana_address::Address;
@@ -29,15 +30,17 @@ fn main() {
         tx.message.recent_blockhash = vm.latest_blockhash();
         let result = vm.send_transaction(tx);
         let actual = vm.get_account(&key).unwrap().data;
+        count += 1;
         if let Some(output) = expected {
             result.unwrap_or_else(|e| panic!("{label}: {e:?}"));
             assert_eq!(actual, output, "{label}");
+            Some(actual)
         } else {
             let err = result.expect_err(label);
             assert_eq!(err.err, TransactionError::InstructionError(0, InstructionError::Custom(1)), "{label}");
             assert_eq!(actual, vec![0xff; length], "{label}: failed transaction changed output");
+            None
         }
-        count += 1;
     };
     let rw = || vec![AccountMeta::new(key, false)];
     if args[1] == "--reserve" {
@@ -74,6 +77,9 @@ fn main() {
     }
     if args[1] == "--fixed" {
         let d: u64 = args[2].parse().unwrap();
+        let mut observations = args.get(3).map(|path| {
+            std::fs::OpenOptions::new().create(true).append(true).open(path).unwrap()
+        });
         let max = u64::MAX;
         let mut cases = vec![
             (0, max, max), (1, max, 0), (max, 1, 1), (max, max, max),
@@ -103,8 +109,13 @@ fn main() {
             let n = u128::from(a) * u128::from(b) + u128::from(bias);
             let expected = n.checked_div(u128::from(d)).and_then(|q| u64::try_from(q).ok());
             let input = [a, b, bias, 0].map(u64::to_le_bytes).concat();
-            run(&format!("({a}*{b}+{bias})/{d}"), pid, 8, rw(), input,
+            let output = run(&format!("({a}*{b}+{bias})/{d}"), pid, 8, rw(), input,
                 expected.map(|q| q.to_le_bytes().to_vec()));
+            if let Some(file) = observations.as_mut() {
+                let value = output.map(|bytes| u64::from_le_bytes(bytes.try_into().unwrap()).to_string())
+                    .unwrap_or_else(|| "reject".to_owned());
+                writeln!(file, "{d},{a},{b},{bias},{value}").unwrap();
+            }
         }
         if d == 0 {
             for a in [0, 1, 2, (1 << 32) - 1, 1 << 32, max - 1, max] {
