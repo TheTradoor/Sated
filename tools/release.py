@@ -206,6 +206,18 @@ def evaluate(extracted, workspace):
     failure = capture(cli + ["prove", broken, "cancel", "--witness", "255", "true"], workspace, expected=1)
     if "COUNTEREXAMPLE cancel(255, true): precondition failed in return_seat" not in failure.stderr:
         raise RuntimeError("portable CLI missed the broken booking precondition: " + failure.stderr)
+    stock_checks = []
+    for path, entry, units, expected, message in (
+            ("industry/stock.sated", "reserve", "4", 0, "4,294,967,296 typed inputs"),
+            ("industry/stock.sated", "backorder", "6", 0, "4,294,967,296 typed inputs"),
+            ("failures/reservation_boundary.sated", "reserve", "4", 1, 'result={"err":0}'),
+            ("failures/inactive_reservation.sated", "remaining", "6", 1, "inactive variant alternative ok")):
+        result = capture(cli + ["prove", extracted / "examples" / path, entry, "--witness", "4", units],
+                         workspace, expected=expected)
+        output = (result.stderr if expected else result.stdout).strip()
+        if message not in output:
+            raise RuntimeError(f"unexpected packaged proof result for {path} {entry}: {output}")
+        stock_checks.append({"example": path, "entry": entry, "exit": expected, "output": output})
     attendance = str(extracted / "examples/attendance.sated")
     for entry, arguments, expected_code, expected_text in [
             ("total_attendance", ["[200,180,260]"], 0, "640"),
@@ -271,7 +283,7 @@ def evaluate(extracted, workspace):
     return {"environment": {"system": platform.system(), "architecture": platform.machine(),
                             "python": platform.python_version(),
                             "cc": capture([compiler, "--version"], extracted).stdout.splitlines()[0]},
-            "booking_proof": booking_proof.stdout.strip(), "scalar_proof": proof.stdout.strip(), "tests": tests, "project_init": starter, "test_runner": runner, "industry_tests": industry.stdout.splitlines()[-1], "formal": formal, "cli_checks": checks, "attendance_row_smoke": row_smoke,
+            "stock_proofs": stock_checks, "booking_proof": booking_proof.stdout.strip(), "scalar_proof": proof.stdout.strip(), "tests": tests, "project_init": starter, "test_runner": runner, "industry_tests": industry.stdout.splitlines()[-1], "formal": formal, "cli_checks": checks, "attendance_row_smoke": row_smoke,
             "native_smoke": {"entry": "withdraw", "args": [100, 40], "output": "60", "exit": 0}}
 
 
