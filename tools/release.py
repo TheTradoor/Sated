@@ -194,6 +194,10 @@ def evaluate(extracted, workspace):
                            (["verify", schedule], "PASS workdays: 256 admitted, 0 excluded, 256 total")]:
         if capture(cli + args, workspace).stdout.strip() != expected:
             raise RuntimeError(f"portable CLI produced unexpected output for {args}")
+    shipping = str(extracted / "examples/shipping.sated")
+    proof = capture(cli + ["prove", shipping, "after_shipment", "--witness", "120", "35"], workspace)
+    if proof.stderr or "4,294,967,296 typed inputs" not in proof.stdout:
+        raise RuntimeError("portable CLI did not prove the shipping contract: " + proof.stdout + proof.stderr)
     attendance = str(extracted / "examples/attendance.sated")
     for entry, arguments, expected_code, expected_text in [
             ("total_attendance", ["[200,180,260]"], 0, "640"),
@@ -259,7 +263,7 @@ def evaluate(extracted, workspace):
     return {"environment": {"system": platform.system(), "architecture": platform.machine(),
                             "python": platform.python_version(),
                             "cc": capture([compiler, "--version"], extracted).stdout.splitlines()[0]},
-            "tests": tests, "project_init": starter, "test_runner": runner, "industry_tests": industry.stdout.splitlines()[-1], "formal": formal, "cli_checks": checks, "attendance_row_smoke": row_smoke,
+            "scalar_proof": proof.stdout.strip(), "tests": tests, "project_init": starter, "test_runner": runner, "industry_tests": industry.stdout.splitlines()[-1], "formal": formal, "cli_checks": checks, "attendance_row_smoke": row_smoke,
             "native_smoke": {"entry": "withdraw", "args": [100, 40], "output": "60", "exit": 0}}
 
 
@@ -288,7 +292,7 @@ def release(destination):
         cli_path = workspace / f"{stem}.pyz"
         cli_path.write_bytes((extracted / "sated.pyz").read_bytes())
         report["portable_cli"] = {"name": cli_path.name, "sha256": hashlib.sha256(cli_path.read_bytes()).hexdigest(),
-                                  "checks": ["installed sated command", "version", "run", "verify", "native build and run", "test and negative control", "init project and test"]}
+                                  "checks": ["installed sated command", "version", "run", "verify", "prove shipping contract", "native build and run", "test and negative control", "init project and test"]}
         receipt = workspace / f"{stem}-checks.json"
         receipt.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         for artifact in (zip_path, cli_path, receipt):
