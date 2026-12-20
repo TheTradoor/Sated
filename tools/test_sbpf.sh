@@ -32,6 +32,7 @@ cd "$out"
 "$CARGO_TARGET_DIR/release/sated_accounts" wide/muldiv.so --muldiv
 "$CARGO_TARGET_DIR/release/sated_accounts" wide/muldiv_up.so --muldiv-up
 # Compile each scale as a literal so these cases exercise constant-divisor lowering.
+: > fixed-scale-vm.csv
 for scale in 0 1 2 3 4294967295 4294967297 4398046511103 4398046511105 \
              100000000000 1000000000000000000 9223372036854775808 18446744073705357312 18446744073709551615; do
     cat > wide/fixed.sated <<SATED
@@ -41,8 +42,9 @@ fn check(a:u64, b:u64, bias:u64, product:u64)->u64 {
 }
 SATED
     (cd "$root" && python -m sated build "$out/wide/fixed.sated" check --target sbpf -o "$out/wide/fixed.so")
-    "$CARGO_TARGET_DIR/release/sated_accounts" wide/fixed.so --fixed "$scale"
+    "$CARGO_TARGET_DIR/release/sated_accounts" wide/fixed.so --fixed "$scale" "$out/fixed-scale-vm.csv"
 done
+python "$root/tools/check_formal.py" --fixed-scale-vm "$out/fixed-scale-vm.csv" | tee fixed-scale-proof.json
 python "$root/tools/sbpf_edges.py" "$oracle" > edges.csv
 for impl in c rootbit; do
     "$CARGO_TARGET_DIR/release/sated_accounts" "bin/$impl/full.so" edges.csv

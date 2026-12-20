@@ -54,13 +54,13 @@ def run(command, *, cwd, env=None, output=None, expected=0):
     return proc
 
 
-def parse_audit(log, spec_source):
+def parse_audit(log, spec_source, namespace="Sated"):
     declared = re.findall(r"^theorem (\w+)", spec_source, re.MULTILINE)
     if not declared:
         raise RuntimeError("no specification theorems found")
     found = {}
     for line in log.strip().splitlines():
-        match = re.fullmatch(r"'Sated\.(\w+)' (?:does not depend on any axioms|depends on axioms: \[([^\]]+)\])", line)
+        match = re.fullmatch(rf"'{re.escape(namespace)}\.(\w+)' (?:does not depend on any axioms|depends on axioms: \[([^\]]+)\])", line)
         if not match:
             raise RuntimeError(f"unexpected axiom audit line: {line}")
         name, values = match.groups()
@@ -73,7 +73,7 @@ def parse_audit(log, spec_source):
     return found
 
 
-def check_lean(work):
+def lean_toolchain(work):
     lean = shutil.which("lean")
     if not lean:
         raise RuntimeError(f"install {PIN} and put lean on PATH to run the release gate")
@@ -84,6 +84,28 @@ def check_lean(work):
     if PIN != f"leanprover/lean4:v{version}" or commit != LEAN_COMMIT:
         raise RuntimeError(f"Lean toolchain mismatch: expected {PIN} ({LEAN_COMMIT}), got {version} ({commit})")
     flags = [lean, "-t", "0", "-DwarningAsError=true"]
+    return flags, env, version, commit
+
+
+def check_fixed_scale(work, observations):
+    flags, env, version, commit = lean_toolchain(work)
+    model = FORMAL / "FixedScale.lean"
+    run([*flags, "-o", str(work / "FixedScale.olean"), model.name], cwd=FORMAL, env=env)
+    source = model.read_text()
+    namespace = "Sated.FixedScale"
+    names = re.findall(r"^theorem (\w+)", source, re.MULTILINE)
+    audit_file = work / "AuditFixedScale.lean"
+    audit_file.write_text("import FixedScale\n" + "".join(f"#print axioms {namespace}.{n}\n" for n in names))
+    audit = run([*flags, audit_file.name], cwd=work, env=env)
+    theorems = parse_audit(audit.stdout, source, namespace)
+    replay = run([*flags, "--run", "FixedScaleReplay.lean", str(observations.resolve())], cwd=FORMAL, env=env)
+    return {"version": version, "commit": commit, "trust_level": 0, "theorems": theorems,
+            "model_sha256": digest(model), "vm_csv_sha256": digest(observations),
+            "comparison": json.loads(replay.stdout)}
+
+
+def check_lean(work):
+    flags, env, version, commit = lean_toolchain(work)
     run([*flags, "-o", str(work / "SatedSpec.olean"), "SatedSpec.lean"], cwd=FORMAL, env=env)
     audit = run([*flags, "Audit.lean"], cwd=FORMAL, env=env)
     proofs = parse_audit(audit.stdout, (FORMAL / "SatedSpec.lean").read_text())
@@ -250,9 +272,13 @@ def compare_all(lean, native, functions):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true", help="print machine-readable evidence")
+    parser.add_argument("--fixed-scale-vm", type=Path, help="audit fixed-scale proofs and compare a LiteSVM CSV")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="sated-formal-") as tmp:
         work = Path(tmp)
+        if args.fixed_scale_vm is not None:
+            print(json.dumps(check_fixed_scale(work, args.fixed_scale_vm), indent=2))
+            return
         oracle, proof = check_lean(work)
         sources = [FORMAL / "Cases.sated", ROOT / "examples/vault.sated", ROOT / "examples/schedule.sated"]
         functions = load("\n".join(p.read_text() for p in sources))
