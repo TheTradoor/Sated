@@ -11,12 +11,11 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from sated import evm, native, sbpf
-from sated.move import move_kernel
 from sated.modules import load_project
 from sated.portable_ir import lower_entry
 from sated.runtime import CALL_BUDGET
 from sated.syntax import SatedError
-from tools.build_funded_move import package
+from tools.build_funded_move import funded_policy, package
 from tools.build_voucher import abi_function, public_key
 
 APP = ROOT / "examples/portable"
@@ -46,7 +45,8 @@ def main():
         if not args.framework or not args.address:
             parser.error("Aptos requires --framework and --address")
         try:
-            package(args.output, args.framework, args.address, move_kernel(program))
+            policy, transition = funded_policy(program)
+            package(args.output, args.framework, args.address, policy, transition=transition)
         except ValueError as error:
             parser.error(str(error))
         return

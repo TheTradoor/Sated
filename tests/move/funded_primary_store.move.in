@@ -30,8 +30,7 @@ module release_addr::two_approvals {
     public entry fun approve(caller: &signer, funder: address) acquires Escrow {
         assert!(exists<Escrow>(funder), E_MISSING);
         let escrow = borrow_global_mut<Escrow>(funder);
-        let who = signer::address_of(caller);
-        let next = sated_rule(escrow.state, who == escrow.first, who == escrow.second);
+        // TRANSITION
         escrow.state = next;
         if (next == 3) {
             primary_fungible_store::transfer(&escrow.vault.generate_signer_for_extending(), object::address_to_object<Metadata>(@aptos_fungible_asset), escrow.payee, escrow.remaining);

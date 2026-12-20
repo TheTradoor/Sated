@@ -28,8 +28,7 @@ module release_addr::two_approvals {
     public entry fun approve(caller: &signer, funder: address) acquires Escrow {
         assert!(exists<Escrow>(funder), E_MISSING);
         let escrow = borrow_global_mut<Escrow>(funder);
-        let who = signer::address_of(caller);
-        let next = sated_rule(escrow.state, who == escrow.first, who == escrow.second);
+        // TRANSITION
         escrow.state = next;
         if (next == 3) { coin::deposit(escrow.payee, coin::extract_all(&mut escrow.funds)) }
     }

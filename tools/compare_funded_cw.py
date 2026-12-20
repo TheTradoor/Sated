@@ -14,6 +14,7 @@ CONTRACT = ROOT / "tests/cosmwasm/contract/Cargo.toml"
 REPLAY = ROOT / "tests/cosmwasm/replay/Cargo.toml"
 RUST_PORTS = ("match", "state_first", "bit_mask")
 EXTRA_RUST_PORTS = ("compact", "select")
+TRANSFER_PORT = "combined_mask"
 
 
 def run(*cmd, env=None):
@@ -48,7 +49,7 @@ def main():
                              "approve", "--stateful"))
     results = {}
     primary_cache = {}
-    for port in ("sated", *RUST_PORTS, *EXTRA_RUST_PORTS):
+    for port in ("sated", *RUST_PORTS, *EXTRA_RUST_PORTS, TRANSFER_PORT):
         policy = generated if port == "sated" else FIXED / (port + ".rs")
         env = dict(os.environ, CARGO_TARGET_DIR=str(target), CARGO_ENCODED_RUSTFLAGS="\x1f".join(flags),
                    SATED_RELEASE_KERNEL=str(policy))
@@ -70,8 +71,9 @@ def main():
     def winner(ports):
         return min((name for name, report in results.items() if report["port"] in ports), key=rank)
 
-    selected = {"sated": winner(("sated",)), "rust": winner(RUST_PORTS),
-                "strongest_measured_rust": winner((*RUST_PORTS, *EXTRA_RUST_PORTS))}
+    prior_ports = (*RUST_PORTS, *EXTRA_RUST_PORTS)
+    selected = {"sated": winner(("sated",)), "rust": winner(RUST_PORTS), "pr20_controls": winner(prior_ports),
+                "strongest_measured_rust": winner((*prior_ports, TRANSFER_PORT))}
     extra = {name: replay(out / (name + ".wasm"), ROOT / config["holdout"], cases["holdout"])
              for name in dict.fromkeys(selected.values())}
 
@@ -86,10 +88,12 @@ def main():
 
     old = {port: historical("cosmwasm", {
         cohort: [(row["case"], row["gas"]) for row in reports[selected[port]]["rows"]]
-        for cohort, reports in (("primary", results), ("holdout", extra))})
-        for port in ("sated", "strongest_measured_rust")}
+        for cohort, reports in (("primary", results), ("holdout", extra))},
+        size=results[selected[port]]["bytes"],
+        opens=results[selected[port]]["open_gas"] | extra[selected[port]]["open_gas"])
+        for port in ("sated", "pr20_controls", "strongest_measured_rust")}
     print(json.dumps({"pr20": old, "primary": results, "selected": selected, "holdout": extra,
-                      "comparisons": compare("rust"), "strongest_comparisons": compare("strongest_measured_rust")},
+                      "comparisons": compare("rust"), "pr20_controls_comparisons": compare("pr20_controls"), "strongest_comparisons": compare("strongest_measured_rust")},
                      indent=2))
 
 
