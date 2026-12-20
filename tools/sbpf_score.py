@@ -40,6 +40,8 @@ def main():
         ops = {op: compare(candidate[op], base[op]) for op in base}
         if set(candidate["10"]) != {54} or set(base["10"]) != {68}:
             raise ValueError("vault must use exactly 54 CU for Sated and 68 CU for Rootbit on every case")
+        if sum(candidate["5"]) >= sum(base["5"]):
+            raise ValueError("add_liquidity must beat the matched Rootbit mean on both corpora")
         report["release" if folder == out else "development"] = {
             "inputs_sha256": hashlib.sha256((folder / "full.csv").read_bytes()).hexdigest(),
             "all": compare(sum(candidate.values(), []), sum(base.values(), [])), "operations": ops,

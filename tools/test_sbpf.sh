@@ -29,6 +29,8 @@ done
 (cd "$out/wide" && "$CARGO_TARGET_DIR/release/wide") | tee "$out/wide.log"
 cd "$out"
 "$CARGO_TARGET_DIR/release/sated_accounts" wide/div.so --division | tee division.log
+"$CARGO_TARGET_DIR/release/sated_accounts" wide/muldiv.so --muldiv
+"$CARGO_TARGET_DIR/release/sated_accounts" wide/muldiv_up.so --muldiv-up
 python "$root/tools/sbpf_edges.py" "$oracle" > edges.csv
 for impl in c rootbit; do
     "$CARGO_TARGET_DIR/release/sated_accounts" "bin/$impl/full.so" edges.csv
