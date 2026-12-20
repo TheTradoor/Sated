@@ -72,6 +72,53 @@ fn main() {
         println!("{count} checked {} boundary transactions", args[1]);
         return;
     }
+    if args[1] == "--fixed" {
+        let d: u64 = args[2].parse().unwrap();
+        let max = u64::MAX;
+        let mut cases = vec![
+            (0, max, max), (1, max, 0), (max, 1, 1), (max, max, max),
+            (d, max, 0), (d, max, d.saturating_sub(1)), (d, max, d),
+            (d.saturating_sub(1), max, max), (d.saturating_add(1), max, 0),
+        ];
+        // Exact multiples and adjacent remainders at each 32-bit limb boundary.
+        for q in [1, (1 << 32) - 1, 1 << 32, (1 << 32) + 1, max - 1] {
+            for bias in [0, 1, d.saturating_sub(1), d] {
+                cases.push((d, q, bias));
+            }
+        }
+        let mut state = 0x43c2_54a1_291f_97bdu64;
+        let mut word = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for _ in 0..128 {
+            let (a, b, bias) = (word(), word(), word());
+            cases.push((a, b, bias));
+            cases.push((a, b % d.max(1), bias));
+        }
+        for (a, b, bias) in cases {
+            // A word product plus a word bias always fits in u128.
+            let n = u128::from(a) * u128::from(b) + u128::from(bias);
+            let expected = n.checked_div(u128::from(d)).and_then(|q| u64::try_from(q).ok());
+            let input = [a, b, bias, 0].map(u64::to_le_bytes).concat();
+            run(&format!("({a}*{b}+{bias})/{d}"), pid, 8, rw(), input,
+                expected.map(|q| q.to_le_bytes().to_vec()));
+        }
+        if d == 0 {
+            for a in [0, 1, 2, (1 << 32) - 1, 1 << 32, max - 1, max] {
+                let limit = max / a.max(1);
+                for b in [0, 1, limit, limit.saturating_add(1), max] {
+                    let input = [a, b, 0, 1].map(u64::to_le_bytes).concat();
+                    let expected = a.checked_mul(b).map(|q| q.to_le_bytes().to_vec());
+                    run(&format!("{a}*{b}"), pid, 8, rw(), input, expected);
+                }
+            }
+        }
+        println!("{count} checked fixed-scale transactions (scale {d})");
+        return;
+    }
     if args[1] == "--division" {
         let mut check_div = |a: u128, d: u128| {
             let expected = a.checked_div(d).map(|q| q.to_le_bytes().to_vec());
