@@ -1,4 +1,4 @@
-# Language reference · 0.1.0-alpha.11
+# Language reference · 0.1.0-alpha.12
 
 ## Files, names and grammar
 
@@ -117,12 +117,23 @@ In `run` and compiled executables, the first false precondition fails the call. 
 | `check FILE` | Parse and type-check every function, validate names, and reject cycles. The command does not execute program logic. |
 | `run FILE ENTRY [ARGS ...]` | Interpret one invocation. Arguments are positional and typed. Print the returned value or a diagnostic. |
 | `verify FILE [ENTRY] [--max-cases N]` | Enumerate one function, or each function in source order. Stop on the first failure or incomplete check. |
+| `prove FILE ENTRY [--witness VALUE ...] [--emit-lean]` | Prove a scalar contract with Lean. Optionally print the checked proof for replay. |
 | `compare FILE LEFT RIGHT [--max-cases N]` | Check entry admission and returns for every tuple of matching parameter types. The return types must also agree. Parameter names may differ. |
 | `emit-c FILE ENTRY` | Write a complete C99 translation unit to stdout. Capture it with shell redirection. |
 | `build FILE ENTRY -o PATH` | Compile the emitted C with `cc -std=c99 -O2` and write a local executable. |
 | `--version`, `--help` | Print the version or command help. Each subcommand accepts `--help`. |
 
 CLI integer inputs use unsuffixed decimal spelling and lowercase `true` or `false`. Integers with a plus sign, padding or embedded whitespace are rejected. Modules are always checked before a command can evaluate an entry or emit code.
+
+## Proving a scalar contract
+
+`sated prove FILE ENTRY [--witness VALUE ...] [--emit-lean]` checks one function with Lean 4.19.0. It handles `u8`, `u16` and `bool`, literals, parameters, eager local bindings, checked integer conversions, addition, subtraction, comparisons, boolean operators, and `if`. Select a directly imported function by its qualified entry name. Function calls inside the selected body, folds, multiplication, division, remainder, text, lists, records, and variants currently give exit 3.
+
+A `PROVED` result means the generated Lean theorem holds for every input of the declared types. Preconditions can exclude an input. Every precondition that actually runs must be safe, including on excluded inputs. On an admitted input, every evaluated operation must be safe and all postconditions must hold. An empty postcondition list leaves a runtime-safety claim. Branches and boolean operators follow Sated’s short-circuit rules. The compiler and the source-to-Lean translation are outside the theorem.
+
+The default witness uses zero and false for each parameter. If it is excluded, supply an admitted tuple with `--witness`. Both the interpreter and a separate Lean theorem check it. An interpreter fault at that input reports a counterexample (exit 1). Unsupported syntax, an excluded witness, an unclosed proof, or the prover's 30-second timeout gives `INCONCLUSIVE` (exit 3). Malformed arguments and an unavailable or mismatched Lean installation give exit 2. `verify` still enumerates small domains and prints concrete counterexamples.
+
+Use `--emit-lean` to print the checked file on stdout. A successful proof runs at Lean trust level zero. Its axiom report must contain only standard Lean axioms from the allowlist (`propext`, `Classical.choice`, `Quot.sound`). You can check the emitted file independently with the pinned Lean installation. No Lean install is needed to run the interpreter or your compiled program.
 
 ## Line streams
 

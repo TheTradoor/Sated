@@ -66,6 +66,7 @@ def main(argv=None):
         ("check", "check names, types and the call graph"),
         ("run", "interpret one function with checked contracts"),
         ("verify", "enumerate a complete finite input domain"),
+        ("prove", "prove a scalar contract using the pinned Lean toolchain"),
         ("compare", "compare admission and outputs across two complete input domains"),
         ("emit-c", "write C99 for an executable to stdout"),
         ("build", "compile a native executable using cc"),
@@ -86,6 +87,9 @@ def main(argv=None):
             sub.add_argument("--output", default="-")
         if name == "run":
             sub.add_argument("values", nargs="*")
+        if name == "prove":
+            sub.add_argument("--witness", nargs="*", metavar="VALUE", help="one admitted input tuple")
+            sub.add_argument("--emit-lean", action="store_true", help="print the checked Lean proof")
         if name == "build":
             sub.add_argument("-o", "--output", required=True, type=Path)
     args = parser.parse_args(argv)
@@ -135,6 +139,17 @@ def main(argv=None):
             if args.other not in entries:
                 raise SatedError(f"unknown entry '{args.other}'")
             print(compare(functions, entry, entries[args.other], args.max_cases))
+        elif args.command == "prove":
+            from .proof import prove
+            values = args.witness
+            if values is None:
+                values = ["false" if ty == "bool" else "0" for _, ty in entry.params]
+            if len(values) != len(entry.params):
+                raise SatedError(f"--witness expects {len(entry.params)} values", entry.name)
+            if any(ty not in (*MAX_INTEGER, "bool") for _, ty in entry.params):
+                raise Limit("INCONCLUSIVE: prove supports only u8, u16 and bool functions", entry.name)
+            witness = [input_value(value, ty) for value, (_, ty) in zip(values, entry.params)]
+            print(prove(functions, entry, witness, args.emit_lean))
         elif args.command == "verify":
             for fn in ([entry] if entry else functions.entries.values()):
                 print(verify(functions, fn, args.max_cases))

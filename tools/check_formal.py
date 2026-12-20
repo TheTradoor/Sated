@@ -20,10 +20,10 @@ from tools.check_wide import check_wide
 from tools.check_text import check_text
 from sated.checker import load
 from sated.native import emit
+from sated.proof import LEAN_COMMIT
 from sated.runtime import CALL_BUDGET, DOMAINS, Excluded, Fault, Limit, Machine, display
 
 FORMAL = ROOT / "formal"
-LEAN_COMMIT = "6caaee842e9495688c1567e78c0e68dbb96942aa"
 ALLOWED_AXIOMS = {"propext", "Quot.sound"}
 OPS = ("add", "sub", "mul", "quot", "rem")
 BYTE_CASES = ("staged", "pre_fault", "body_fault", "post_overflow", "child", "parent")

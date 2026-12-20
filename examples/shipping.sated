@@ -1,0 +1,7 @@
+// Subtract a shipment from inventory. Both counts fit in one unsigned word.
+fn after_shipment(on_hand: u16, shipped: u16) -> u16
+    requires shipped <= on_hand;
+    ensures result + shipped == on_hand;
+{
+    on_hand - shipped
+}
