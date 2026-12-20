@@ -122,7 +122,7 @@ def lean_source(fn, witness):
         "def contract (need : Bool) " + " ".join(binders) + " : Prop :=",
         *translation.lines, "  " + goal, "",
         "theorem admitted : contract true " + " ".join(map(display, witness)) + " := by",
-        "  unfold contract", "  decide", "",
+        "  simp [contract] <;> decide", "",
         "theorem all_inputs " + " ".join(binders + bounds) + " :",
         "    contract false " + " ".join(arguments) + " := by",
         "  simp [contract] <;> (repeat' split at *) <;> (try simp_all) <;> omega",
