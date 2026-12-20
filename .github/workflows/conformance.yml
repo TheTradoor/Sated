@@ -97,3 +97,39 @@ jobs:
             ${{ runner.temp }}/finance/bin/*/full.so
             ${{ runner.temp }}/finance/*.csv
             ${{ runner.temp }}/finance/development/*.csv
+
+  evm:
+    name: Ethereum / Shanghai Yul replay
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+      - name: Install the pinned compiler and local EVM
+        run: |
+          curl -fsSL --retry 3 'https://raw.githubusercontent.com/ethereum/solc-bin/gh-pages/linux-amd64/solc-linux-amd64-v0.8.28+commit.7893614a' -o "$RUNNER_TEMP/solc"
+          echo "9a0fb7e0db2c0641dbae1c5cc645dc686820c83af516226abb1c0a2f76636f25  $RUNNER_TEMP/solc" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/solc"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          python -m pip install '.[evm]' 'eth-tester==0.13.0b1' 'py-evm==0.12.1b1'
+      - name: Deploy and replay the bytecode
+        run: |
+          python tools/check_evm.py > "$RUNNER_TEMP/evm-report.json"
+          cat "$RUNNER_TEMP/evm-report.json"
+      - name: Type-check and run the generated binding
+        run: |
+          mkdir "$RUNNER_TEMP/sated-ts"
+          sated emit-abi examples/portable/inventory.sated reserve --typescript > "$RUNNER_TEMP/sated-ts/reserve.ts"
+          cp tests/evm_binding.ts "$RUNNER_TEMP/sated-ts/"
+          cd "$RUNNER_TEMP/sated-ts"
+          npm install --ignore-scripts --no-audit --no-fund viem@2.38.0 typescript@5.9.3
+          ./node_modules/.bin/tsc --target ES2022 --module NodeNext --strict --skipLibCheck evm_binding.ts
+          node evm_binding.js
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sated-evm-replay
+          path: ${{ runner.temp }}/evm-report.json
