@@ -1,15 +1,41 @@
 """Lower unsigned wide division to the word division available in sBPF v3."""
 
 WIDE_DIVISION = """
+// The v3 target has native word division but no high-half multiply.
+static __attribute__((always_inline)) inline uint64_t sated_checked_word_product(
+        uint64_t a, uint64_t b, int *status) {
+    uint64_t value;
+    // Preserve range and constant-factor checks LLVM can already simplify.
+    int overflow = __builtin_mul_overflow(a, b, &value);
+    if (__builtin_constant_p(overflow) || __builtin_constant_p(a) || __builtin_constant_p(b)) {
+        if (overflow) *status = 1;
+        return value;
+    }
+    uint64_t max = UINT64_MAX;
+    // Prevent LLVM from replacing the division check with __multi3.
+    __asm__("" : "+r"(max));
+    if (a && b > max / a) {
+        *status = 1;
+        return 0;
+    }
+    return a * b;
+}
+
 // An exact u64-by-u64 product using native word multiplies. The middle
 // columns carry into the high word; the ordinary word product supplies lo.
-static inline SatedU128 sated_word_product(uint64_t a, uint64_t b) {
+static __attribute__((always_inline)) inline SatedU128 sated_word_product_inline(uint64_t a, uint64_t b) {
     uint64_t al = (uint32_t)a, bl = (uint32_t)b, ah = a >> 32, bh = b >> 32;
     uint64_t middle = ah * bl + ((al * bl) >> 32);
     // Keep LLVM from rebuilding this word sequence as a call to __multi3.
     __asm__("" : "+r"(middle));
     uint64_t high = ah * bh + (middle >> 32) + ((al * bh + (uint32_t)middle) >> 32);
     return ((SatedU128)high << 64) | (a * b);
+}
+
+// Share the full product on dynamic-divisor paths. Inlining it at fixed
+// scales lets LLVM keep the needed limbs in registers and fold constants.
+static __attribute__((noinline)) SatedU128 sated_word_product(uint64_t a, uint64_t b) {
+    return sated_word_product_inline(a, b);
 }
 
 // Keep the native sBPF remainder instruction when a nearby expression also
@@ -72,6 +98,30 @@ static __attribute__((noinline)) uint64_t sated_div_pair(uint64_t hi, uint64_t l
     return (qh << 32) | ql;
 }
 
+// With an invariant divisor, strip its factors of two. Bring down the
+// remaining bits in chunks sized to keep every partial dividend in one word.
+static __attribute__((always_inline)) inline uint64_t sated_div_scaled(
+        SatedU128 n, uint64_t d, unsigned shift, unsigned width) {
+    uint64_t odd = d >> shift;
+    // hi < d, so the prefix above the low (shift + width) bits fits u64.
+    uint64_t head = (uint64_t)(n >> (shift + width));
+    uint64_t tail = (uint64_t)n >> shift;
+    uint64_t q = head / odd;
+    uint64_t r = sated_word_remainder(head, odd);
+    // With up to 32 odd bits, append once. With 33..42, append twice:
+    // each remainder has at most 42 bits and each appended digit at most 21.
+    if (width > 32) {
+        unsigned last = width / 2;
+        unsigned first = width - last;
+        uint64_t next = (r << first) | ((tail >> last) & ((UINT64_C(1) << first) - 1));
+        q = (q << first) | (next / odd);
+        r = sated_word_remainder(next, odd);
+        width = last;
+    }
+    uint64_t rest = (r << width) | (tail & ((UINT64_C(1) << width) - 1));
+    return (q << width) | (rest / odd);
+}
+
 static __attribute__((always_inline)) inline uint64_t sated_muldiv_word(
         uint64_t a, uint64_t b, uint64_t bias, uint64_t d, int *status) {
     // For an unbiased ratio with a known nonzero scale, zero and identity
@@ -82,12 +132,19 @@ static __attribute__((always_inline)) inline uint64_t sated_muldiv_word(
         if (b == d) return a;
     }
     // For word operands, (2^64-1)^2 + (2^64-1) is still below 2^128.
-    SatedU128 n = sated_word_product(a, b) + bias;
+    SatedU128 product = __builtin_constant_p(d) ? sated_word_product_inline(a, b) : sated_word_product(a, b);
+    SatedU128 n = product + bias;
     uint64_t hi = (uint64_t)(n >> 64), lo = (uint64_t)n;
     // A zero divisor or a quotient above UINT64_MAX must reject.
     if (hi >= d) {
         *status = 1;
         return 0;
+    }
+    if (__builtin_constant_p(d) && d) {
+        if (!(d & (d - 1))) return (uint64_t)(n >> __builtin_ctzll(d));
+        unsigned shift = __builtin_ctzll(d);
+        unsigned width = 64 - __builtin_clzll(d >> shift);
+        if (width <= 42 && hi) return sated_div_scaled(n, d, shift, width);
     }
     return hi ? sated_div_pair(hi, lo, d) : lo / d;
 }
