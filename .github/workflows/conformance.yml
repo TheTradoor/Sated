@@ -233,6 +233,7 @@ jobs:
           python tools/build_release.py --target aptos -o "$RUNNER_TEMP/funded-package" --framework .move-framework --address 0xcafe
           python tools/compare_move.py .move-framework/move-stdlib > "$RUNNER_TEMP/move.json"
           python tools/compare_funded_move.py .move-framework --artifact-dir "$RUNNER_TEMP/funded-modules" > "$RUNNER_TEMP/funded-move.json"
+          python tools/compare_funded_move.py .move-framework --primary-store > "$RUNNER_TEMP/funded-primary-store.json"
           rustup toolchain install 1.100.1 --profile minimal
           RUSTUP_TOOLCHAIN=1.100.1 python tools/check_funded_workflow.py .move-framework > "$RUNNER_TEMP/funded-workflow.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -246,3 +247,4 @@ jobs:
             ${{ runner.temp }}/funded-modules/*.mv
             ${{ runner.temp }}/funded-move.json
             ${{ runner.temp }}/funded-workflow.json
+            ${{ runner.temp }}/funded-primary-store.json

@@ -1,6 +1,6 @@
 use cosmwasm_std::{
     entry_point, from_json, to_json_binary, to_json_vec, Addr, BankMsg, Binary, Coin, Deps,
-    DepsMut, Empty, Env, MessageInfo, Response, StdError, StdResult,
+    DepsMut, Empty, Env, MessageInfo, Response, StdError, StdResult, Storage,
 };
 use serde::{Deserialize, Serialize};
 
@@ -16,19 +16,52 @@ pub struct Config {
     payee: String,
 }
 #[derive(Serialize, Deserialize)]
-struct Escrow {
+struct LegacyEscrow {
     first: Addr,
     second: Addr,
     payee: Addr,
     funds: Coin,
     state: u8,
 }
-const KEY: &[u8] = b"release";
+const LEGACY: &[u8] = b"release";
+const STATE: &[u8] = b"\0state";
+const PAYOUT: &[u8] = b"\0payout";
 
-fn load(deps: Deps) -> StdResult<Escrow> {
+fn role_key(sender: &Addr) -> Vec<u8> {
+    [b"@".as_slice(), sender.as_bytes()].concat()
+}
+
+fn state(storage: &dyn Storage) -> StdResult<Option<u8>> {
+    match storage.get(STATE).as_deref() {
+        Some([value]) => Ok(Some(*value)),
+        None => Ok(None),
+        _ => Err(StdError::generic_err("invalid stored approval state")),
+    }
+}
+
+fn approve(state: u8, first: bool, second: bool) -> StdResult<u8> {
+    policy::sated_rule(state, first, second).map_err(|_| StdError::generic_err("approval rejected"))
+}
+
+#[derive(Serialize, Deserialize)]
+struct Payout {
+    payee: Addr,
+    funds: Coin,
+}
+
+impl Payout {
+    fn send(self) -> BankMsg {
+        BankMsg::Send {
+            to_address: self.payee.into_string(),
+            amount: vec![self.funds],
+        }
+    }
+}
+
+fn legacy(deps: Deps) -> StdResult<LegacyEscrow> {
     from_json(
         deps.storage
-            .get(KEY)
+            .get(LEGACY)
             .ok_or_else(|| StdError::not_found("release"))?,
     )
 }
@@ -51,14 +84,14 @@ pub fn instantiate(deps: DepsMut, env: Env, info: MessageInfo, msg: Config) -> S
     {
         return Err(StdError::generic_err("invalid release configuration"));
     }
-    let escrow = Escrow {
-        first,
-        second,
+    let payout = to_json_vec(&Payout {
         payee,
         funds: funds.clone(),
-        state: 0,
-    };
-    deps.storage.set(KEY, &to_json_vec(&escrow)?);
+    })?;
+    deps.storage.set(&role_key(&first), &[1]);
+    deps.storage.set(&role_key(&second), &[2]);
+    deps.storage.set(PAYOUT, &payout);
+    deps.storage.set(STATE, &[0]);
     Ok(Response::new())
 }
 
@@ -67,25 +100,57 @@ pub fn execute(deps: DepsMut, _: Env, info: MessageInfo, _: Empty) -> StdResult<
     if !info.funds.is_empty() {
         return Err(StdError::generic_err("unexpected funds"));
     }
-    let mut escrow = load(deps.as_ref())?;
-    escrow.state = policy::sated_rule(
+    if let Some(current) = state(deps.storage)? {
+        let role = deps.storage.get(&role_key(&info.sender));
+        let (first, second) = match role.as_deref() {
+            Some([1]) => (true, false),
+            Some([2]) => (false, true),
+            None => (false, false),
+            _ => return Err(StdError::generic_err("invalid stored approver")),
+        };
+        let next = approve(current, first, second)?;
+        let mut response = Response::new();
+        if next == 3 {
+            let payout = deps
+                .storage
+                .get(PAYOUT)
+                .ok_or_else(|| StdError::not_found("payout"))?;
+            response = response.add_message(from_json::<Payout>(payout)?.send());
+        }
+        deps.storage.set(STATE, &[next]);
+        return Ok(response);
+    }
+
+    // Existing JSON escrows retain their original layout and balances.
+    let mut escrow = legacy(deps.as_ref())?;
+    escrow.state = approve(
         escrow.state,
         info.sender == escrow.first,
         info.sender == escrow.second,
-    )
-    .map_err(|_| StdError::generic_err("approval rejected"))?;
-    deps.storage.set(KEY, &to_json_vec(&escrow)?);
+    )?;
+    deps.storage.set(LEGACY, &to_json_vec(&escrow)?);
     let mut response = Response::new();
     if escrow.state == 3 {
-        response = response.add_message(BankMsg::Send {
-            to_address: escrow.payee.into_string(),
-            amount: vec![escrow.funds],
-        });
+        response = response.add_message(
+            Payout {
+                payee: escrow.payee,
+                funds: escrow.funds,
+            }
+            .send(),
+        );
     }
     Ok(response)
 }
 
 #[entry_point]
 pub fn query(deps: Deps, _: Env, _: Empty) -> StdResult<Binary> {
-    to_json_binary(&load(deps)?.state)
+    let current = match state(deps.storage)? {
+        Some(value) => value,
+        None => legacy(deps)?.state,
+    };
+    to_json_binary(&current)
 }
+
+#[cfg(test)]
+#[path = "support/legacy_release_tests.rs"]
+mod legacy_release_tests;

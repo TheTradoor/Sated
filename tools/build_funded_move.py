@@ -16,7 +16,7 @@ def emit(source=SOURCE):
                                    cwd=ROOT, text=True)
 
 
-def package(dest, framework, address, policy):
+def package(dest, framework, address, policy, *, host=HOST):
     if not re.fullmatch(r"0x[0-9a-fA-F]{1,64}", address) or int(address, 16) == 0:
         raise ValueError("expected a nonzero Aptos publisher address")
     framework = framework.resolve()
@@ -32,7 +32,7 @@ def package(dest, framework, address, policy):
             '[package]\nname = "FundedRelease"\nversion = "1.0.0"\nupgrade_policy = "immutable"\n'
             f'[addresses]\nrelease_addr = "{address}"\n'
             '[dependencies]\nAptosFramework = { local = "framework/aptos-framework" }\n')
-        template = HOST.read_text()
+        template = host.read_text()
         if template.count("    // POLICY") != 1:
             raise ValueError("expected one policy insertion point")
         (work / "sources/two_approvals.move").write_text(template.replace("    // POLICY", policy.rstrip()))

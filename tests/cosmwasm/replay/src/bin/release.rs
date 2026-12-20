@@ -14,7 +14,27 @@ use serde_json::json;
 use std::{cell::Cell, env, fs, rc::Rc};
 
 type Vm = Instance<MockApi, MockStorage, MockQuerier>;
-struct Module(Vec<u8>, Rc<Cell<u64>>);
+#[derive(Clone, Copy, Default)]
+struct Cost {
+    internal: u64,
+    external: u64,
+}
+
+impl Cost {
+    fn total(self) -> u64 {
+        self.internal + self.external
+    }
+
+    fn add_call(&mut self, before: cosmwasm_vm::GasReport, after: cosmwasm_vm::GasReport) {
+        let internal = after.used_internally - before.used_internally;
+        let external = after.used_externally - before.used_externally;
+        assert_eq!(before.remaining - after.remaining, internal + external);
+        self.internal += internal;
+        self.external += external;
+    }
+}
+
+struct Module(Vec<u8>, Rc<Cell<Cost>>);
 
 impl Module {
     fn open(&self, store: &dyn Storage) -> Vm {
@@ -53,10 +73,11 @@ impl Contract<Empty> for Module {
         msg: Vec<u8>,
     ) -> StdResult<Response> {
         let mut vm = self.open(deps.storage);
-        let before = vm.create_gas_report().remaining;
+        let before = vm.create_gas_report();
         let result = call_instantiate(&mut vm, &env, &info, &msg).map_err(StdError::msg)?;
-        self.1
-            .set(self.1.get() + (before - vm.create_gas_report().remaining));
+        let mut cost = self.1.get();
+        cost.add_call(before, vm.create_gas_report());
+        self.1.set(cost);
         let result = result.into_result().map_err(StdError::msg)?;
         Self::persist(&mut vm, deps.storage);
         Ok(result)
@@ -69,10 +90,11 @@ impl Contract<Empty> for Module {
         msg: Vec<u8>,
     ) -> StdResult<Response> {
         let mut vm = self.open(deps.storage);
-        let before = vm.create_gas_report().remaining;
+        let before = vm.create_gas_report();
         let result = call_execute(&mut vm, &env, &info, &msg).map_err(StdError::msg)?;
-        self.1
-            .set(self.1.get() + (before - vm.create_gas_report().remaining));
+        let mut cost = self.1.get();
+        cost.add_call(before, vm.create_gas_report());
+        self.1.set(cost);
         let result = result.into_result().map_err(StdError::msg)?;
         Self::persist(&mut vm, deps.storage);
         Ok(result)
@@ -108,7 +130,7 @@ fn main() {
             )
             .unwrap();
     });
-    let meter = Rc::new(Cell::new(0));
+    let meter = Rc::new(Cell::new(Cost::default()));
     let bytes = wasm.len();
     let id = app.store_code(Box::new(Module(wasm, meter.clone())));
     let actor = |label: &str| cosmwasm_std::testing::MockApi::default().addr_make(label);
@@ -137,12 +159,15 @@ fn main() {
             other => panic!("unknown configuration case {other}"),
         };
         let before = balance(&app, &funder);
-        meter.set(0);
+        meter.set(Cost::default());
         let error = app
             .instantiate_contract(id, funder.clone(), &input, &deposit, "invalid", None)
             .unwrap_err();
-        assert!(meter.get() > 0);
-        invalid.insert(case.as_str().unwrap().to_string(), json!(meter.get()));
+        assert!(meter.get().total() > 0);
+        invalid.insert(
+            case.as_str().unwrap().to_string(),
+            json!(meter.get().total()),
+        );
         assert!(format!("{error:?}").contains(expected_error), "{error:?}");
         assert_eq!(balance(&app, &funder), before);
         assert!(balance(&app, &payee).is_zero());
@@ -163,11 +188,11 @@ fn main() {
         let funds = [coin(amount, "utest")];
         let prior = balance(&app, &payee);
         let start_funder = balance(&app, &funder);
-        meter.set(0);
+        meter.set(Cost::default());
         let escrow = app
             .instantiate_contract(id, funder.clone(), &config, &funds, group, None)
             .unwrap();
-        opens.insert(group.to_string(), json!(meter.get()));
+        opens.insert(group.to_string(), json!(meter.get().total()));
         let start: u8 = app.wrap().query_wasm_smart(&escrow, &Empty {}).unwrap();
         assert_eq!(start, 0);
         assert_eq!(balance(&app, &escrow), funds[0].amount);
@@ -187,9 +212,10 @@ fn main() {
             }
             .into();
             let count: usize = count.parse().unwrap();
-            meter.set(0);
+            meter.set(Cost::default());
             let result = app.execute_multi(actor(role), vec![message; count]);
-            let gas = meter.get();
+            let cost = meter.get();
+            let gas = cost.total();
             assert!(gas > 0);
             assert_eq!(result.is_ok(), accepted == "1", "{row} {result:?}");
             if let Err(err) = result {
@@ -209,7 +235,7 @@ fn main() {
                 assert!(balance(&app, &actor(name)).is_zero());
             }
             batches += usize::from(count > 1);
-            rows.push(json!({"case":row,"gas":gas,"locked_utest":locked,"paid_utest":sent}));
+            rows.push(json!({"case":row,"gas":gas,"vm_internal":cost.internal,"vm_external":cost.external,"locked_utest":locked,"paid_utest":sent}));
         }
     }
     assert_eq!(rows.len(), cases.lines().skip(1).count());

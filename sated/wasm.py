@@ -63,8 +63,9 @@ def finite_policy(program):
     flags = two_flag_set(cases, types, fn.returns)
     if flags is not None:
         state, first, second = flags
+        # Only the opposite low bit may already be present. Reject all other bits at once.
         return "\n".join([signature, f"    let role = if x{first} {{ 1 }} else {{ 2 }};",
-                          f"    if x{first} == x{second} || x{state} > 2 || x{state} & role != 0 {{ return Err(1); }}",
+                          f"    if x{state} & (252 | role) != 0 || x{first} == x{second} {{ return Err(1); }}",
                           f"    Ok(x{state} | role)", "}", ""])
     paired = two_arm_policy(cases, types, fn.returns)
     if paired:

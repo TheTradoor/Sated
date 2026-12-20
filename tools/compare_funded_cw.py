@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+from funded_profile import historical
 from compare_funded_move import FIXED, ROOT, load_protocol
 
 CONTRACT = ROOT / "tests/cosmwasm/contract/Cargo.toml"
@@ -83,7 +84,11 @@ def main():
                                    "losses": sum(v > 0 for v in differences), "gas_delta": sum(differences)}
         return comparisons
 
-    print(json.dumps({"primary": results, "selected": selected, "holdout": extra,
+    old = {port: historical("cosmwasm", {
+        cohort: [(row["case"], row["gas"]) for row in reports[selected[port]]["rows"]]
+        for cohort, reports in (("primary", results), ("holdout", extra))})
+        for port in ("sated", "strongest_measured_rust")}
+    print(json.dumps({"pr20": old, "primary": results, "selected": selected, "holdout": extra,
                       "comparisons": compare("rust"), "strongest_comparisons": compare("strongest_measured_rust")},
                      indent=2))
 

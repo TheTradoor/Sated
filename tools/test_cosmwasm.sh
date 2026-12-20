@@ -59,6 +59,7 @@ python tools/score_cosmwasm.py "$out" "${profiles[@]}" > "$out/score.json"
 
 export SATED_RELEASE_KERNEL="$out/release.rs"
 python -m sated emit-rust examples/portable/release.sated approve --stateful > "$SATED_RELEASE_KERNEL"
+cargo test --locked --manifest-path tests/cosmwasm/contract/Cargo.toml --features release-kernel --example two_approvals
 CARGO_TARGET_DIR="$out/contract-target" CARGO_ENCODED_RUSTFLAGS="$encoded" \
     cargo build --locked --release --target wasm32-unknown-unknown \
     --manifest-path tests/cosmwasm/contract/Cargo.toml --features release-kernel --example two_approvals
