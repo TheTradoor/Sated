@@ -14,6 +14,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from sated.sbpf import link_sbpf
+from tools.sbpf_score import summary
 
 RELEASE_INPUTS = "8beb6f126bbaf3a515ae319af1f960999f9432c462590899eccfab8c0921f176"
 EMIT = """
@@ -24,7 +25,7 @@ print(emit_sbpf(f, f["dispatch"]))
 """
 
 
-def profile_traces(folder, rows, cu):
+def profile_traces(folder, rows, metered):
     names = {}
     for line in (folder / "link.map").read_text().splitlines()[1:]:
         address, _, size, align, symbol = line.split(maxsplit=4)
@@ -34,12 +35,17 @@ def profile_traces(folder, rows, cu):
             names.update(dict.fromkeys(range(start, start + int(size, 16)//8), symbol))
 
     visits, inclusive, calls = Counter(), Counter(), Counter()
+    costs, tail_visits = Counter(), Counter()
+    stats = summary(metered)
     files = list((folder / "trace").glob("*.regs"))
     for path in files:
         stack = []
         parent = None
         prev = None
         opcodes = path.with_suffix(".insns").read_bytes()[::8]
+        cost = len(opcodes)
+        costs[cost] += 1
+        in_tail = cost >= stats["p95"]
         pcs = struct.iter_unpack("<88xQ", path.read_bytes())
         for (pc,), opcode in zip(pcs, opcodes, strict=True):
             if prev == 0x85:  # direct sBPF call
@@ -51,14 +57,19 @@ def profile_traces(folder, rows, cu):
                 parent = symbol
                 calls[parent] += 1
             visits[symbol] += 1
+            if in_tail:
+                tail_visits[symbol] += 1
             if parent:
                 inclusive[parent] += 1
             prev = opcode
         if stack:
             raise ValueError("unbalanced guest call trace")
-    if len(files) != len(rows) or sum(visits.values()) != cu:
+    if len(files) != len(rows) or costs != Counter(metered):
         raise ValueError("register traces do not account for every measured CU")
-    return {"cases": len(rows), "cu": cu, "exclusive_instructions": visits,
+    return {"cases": len(rows), "cu": sum(metered), "cu_per_call": stats,
+            "at_or_above_p95": {"cases": sum(n for cost, n in costs.items() if cost >= stats["p95"]),
+                                "exclusive_instructions": tail_visits},
+            "exclusive_instructions": visits,
             "division_helper_calls": calls, "inclusive_division_helper_instructions": inclusive}
 
 
@@ -67,13 +78,21 @@ def main():
     parser.add_argument("replay", type=Path, help="directory produced by test_sbpf.sh")
     parser.add_argument("--checkout", type=Path, default=ROOT, help="Sated revision to profile")
     parser.add_argument("--elf", type=Path, help="measured deployment ELF for the selected revision")
+    parser.add_argument("--full-width", action="store_true",
+                        help="trace all 5,000 odd case IDs (full-width draws) instead of the mixed sample")
     args = parser.parse_args()
     platform = Path(os.environ["SATED_PLATFORM_TOOLS"]).resolve()
     target = Path(os.environ.get("CARGO_TARGET_DIR", args.replay / "target")).resolve()
     vectors = (args.replay / "full.csv").read_bytes()
     if hashlib.sha256(vectors).hexdigest() != RELEASE_INPUTS:
         raise ValueError("expected the pinned release corpus")
-    rows = [line for line in vectors.splitlines() if line.split(b",", 2)[1] == b"5"][::101]
+    deposits = [line for line in vectors.splitlines() if line.split(b",", 2)[1] == b"5"]
+    if args.full_width:
+        rows = [line for line in deposits if int(line.split(b",", 1)[0]) % 2 == 1]
+        if len(rows) != 5000:
+            raise ValueError("expected 5,000 full-width deposits")
+    else:
+        rows = deposits[::101]
     measured = (args.elf or args.replay / "bin/c/full.so").read_bytes()
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
@@ -89,7 +108,8 @@ def main():
         (folder / "full.csv").write_bytes(b"\n".join(rows) + b"\n")
         output = subprocess.check_output([target / "release/decisions", "--full", "c"], cwd=folder,
                                          env={**env, "SBF_TRACE_DIR": "trace"}, text=True)
-        report = profile_traces(folder, rows, sum(int(r["cu"]) for r in csv.DictReader(output.splitlines())))
+        report = profile_traces(folder, rows, [int(r["cu"]) for r in csv.DictReader(output.splitlines())])
+        report["cohort"] = "full-width" if args.full_width else "mixed sample"
         report["elf_sha256"] = hashlib.sha256(measured).hexdigest()
         print(json.dumps(report, indent=2))
 

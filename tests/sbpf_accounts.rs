@@ -73,7 +73,12 @@ fn main() {
         return;
     }
     if args[1] == "--division" {
-        // Test every possible normalization distance of a two-digit denominator.
+        let mut check_div = |a: u128, d: u128| {
+            let expected = a.checked_div(d).map(|q| q.to_le_bytes().to_vec());
+            let input = [a.to_le_bytes(), d.to_le_bytes()].concat();
+            run(&format!("{a}/{d}"), pid, 16, rw(), input, expected);
+        };
+        // Cover every possible leading bit of a two-digit denominator.
         // High words around d exercise both fitting and full-width quotients.
         let mut divisors = vec![0, 1, 2, (1 << 32) - 1, 1 << 32, u64::MAX as u128,
                                 1 << 64, (1 << 64) + 1, u128::MAX];
@@ -91,9 +96,19 @@ fn main() {
                        word.saturating_sub(1), word, word.saturating_add(1), u64::MAX] {
                 for lo in [0, 1, u32::MAX as u64, 1u64 << 63, u64::MAX] {
                     let a = (u128::from(hi) << 64) | u128::from(lo);
-                    let expected = a.checked_div(d).map(|q| q.to_le_bytes().to_vec());
-                    let input = [a.to_le_bytes(), d.to_le_bytes()].concat();
-                    run(&format!("{a}/{d}"), pid, 16, rw(), input, expected);
+                    check_div(a, d);
+                }
+            }
+        }
+        // Small upper digits and large lower digits force large corrections.
+        // Check both sides of exact multiples and the carry between quotient digits.
+        let base = 1u128 << 32;
+        let max_word = u128::from(u64::MAX);
+        for d in [base + 1, 2 * base - 1, 4 * base - 3, 0x80000000ffffffff, max_word] {
+            for q in [base - 1, base, base + 1, max_word - 1, max_word] {
+                let exact = q * d;
+                for n in [exact - 1, exact, exact + 1] {
+                    check_div(n, d);
                 }
             }
         }

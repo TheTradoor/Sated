@@ -1,7 +1,5 @@
 """Lower unsigned wide division to the word division available in sBPF v3."""
 
-BYTE_LEADING_ZEROS = ", ".join(str(8 - n.bit_length()) for n in range(256))
-
 WIDE_DIVISION = """
 // An exact u64-by-u64 product using native word multiplies. The middle
 // columns carry into the high word; the ordinary word product supplies lo.
@@ -14,49 +12,57 @@ static inline SatedU128 sated_word_product(uint64_t a, uint64_t b) {
     return ((SatedU128)high << 64) | (a * b);
 }
 
-// The normalized trial digit q is at most base+1, and at most two above
-// the true digit. Its excess over the numerator fits in one machine word:
-// q*dl <= (base+1)*(base-1). Each decrement removes one full divisor.
+// Keep the native sBPF remainder instruction when a nearby expression also
+// needs a / d. Otherwise LLVM can synthesize the remainder with a multiply
+// and subtract. This register constraint emits no guest instruction.
+static inline uint64_t sated_word_remainder(uint64_t a, uint64_t d) {
+    __asm__("" : "+r"(a));
+    return a % d;
+}
+
+// Append one base-2^32 digit to top, where top < d and d >= base.
+// Using the divisor's upper digit alone overestimates the quotient.
 static inline uint64_t sated_quotient_digit(uint64_t top, uint64_t next, uint64_t d) {
     uint64_t dh = d >> 32;
     uint64_t q = top / dh;
+    uint64_t r;
+    if (__builtin_expect(q > UINT32_MAX, 0)) {
+        // top < d implies top's upper digit equals dh here. After clamping,
+        // top - q*dh is low(top) + dh. If r >= base, even q*low(d) < r*base.
+        q = UINT32_MAX;
+        r = (uint32_t)top + dh;
+        if (r > UINT32_MAX) return q;
+    } else {
+        r = sated_word_remainder(top, dh);
+    }
     uint64_t trial = q * (uint32_t)d;
-    uint64_t available = ((top % dh) << 32) | next;
-    if (trial > available) q -= 1 + (trial - available > d);
+    uint64_t available = (r << 32) | next;
+    // Both products fit because q was clamped. Their positive difference
+    // is the excess of q*d over the dividend. Subtract ceil(excess / d).
+    if (trial > available) q -= 1 + (trial - available - 1) / d;
     return q;
 }
 
 // Divide (hi:lo) by d, with 0 < d and hi < d. The quotient fits one word.
 static __attribute__((noinline)) uint64_t sated_div_pair(uint64_t hi, uint64_t lo, uint64_t d) {
     const uint64_t mask = UINT32_MAX;
-    if (d <= mask) {
-        uint64_t top = (hi << 32) | (lo >> 32);
-        uint64_t q = top / d;
-        uint64_t rest = ((top % d) << 32) | (lo & mask);
-        return (q << 32) | (rest / d);
-    }
-    // Bring down 32 bits, then 16 twice. Each remainder is smaller than d,
-    // so it still fits a word after the next 16 bits are appended.
-    if (d < (UINT64_C(1) << 48) && hi <= UINT32_MAX) {
-        uint64_t top = (hi << 32) | (lo >> 32);
-        uint64_t q = top / d;
-        uint64_t middle = ((top % d) << 16) | ((lo >> 16) & UINT16_MAX);
-        q = (q << 16) | (middle / d);
-        uint64_t last = ((middle % d) << 16) | (lo & UINT16_MAX);
-        return (q << 16) | (last / d);
-    }
-    if (!(d >> 63)) {
-        // Count leading zeros in the nonzero upper half, one byte at a time.
-        // The table is indexed only with 1..255 after the two word tests.
-        static const unsigned char leading[256] = { """ + BYTE_LEADING_ZEROS + """ };
-        uint64_t upper = d >> 32;
-        unsigned shift = 0;
-        if (upper < (1u << 16)) { upper <<= 16; shift = 16; }
-        if (upper < (1u << 24)) { upper <<= 8; shift += 8; }
-        shift += leading[upper >> 24];
-        d <<= shift;
-        hi = (hi << shift) | (lo >> (64 - shift));
-        lo <<= shift;
+    if (d < (UINT64_C(1) << 48)) {
+        if (d <= mask) {
+            uint64_t top = (hi << 32) | (lo >> 32);
+            uint64_t q = top / d;
+            uint64_t rest = (sated_word_remainder(top, d) << 32) | (lo & mask);
+            return (q << 32) | (rest / d);
+        }
+        // Bring down 32 bits, then 16 twice. Appending 16 bits to a
+        // remainder smaller than this divisor still fits a machine word.
+        if (hi <= mask) {
+            uint64_t top = (hi << 32) | (lo >> 32);
+            uint64_t q = top / d;
+            uint64_t middle = (sated_word_remainder(top, d) << 16) | ((lo >> 16) & UINT16_MAX);
+            q = (q << 16) | (middle / d);
+            uint64_t last = (sated_word_remainder(middle, d) << 16) | (lo & UINT16_MAX);
+            return (q << 16) | (last / d);
+        }
     }
     uint64_t next = lo >> 32;
     uint64_t qh = sated_quotient_digit(hi, next, d);
