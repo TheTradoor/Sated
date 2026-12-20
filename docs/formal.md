@@ -1,8 +1,8 @@
 # The Lean specification
 
-Sated 0.1.0-alpha.15 includes a handwritten, executable Lean model for byte and word arithmetic, function contracts, bounded iteration, list indexing, attendance totals, UTF-8 text, and typed row results. The same definitions that appear in the theorems generate the expected results used in conformance tests. The existing Sated interpreter and C emitter are separate implementations.
+Sated 0.1.0-alpha.16 includes a handwritten, executable Lean model for byte and word arithmetic, function contracts, bounded iteration, list indexing, attendance totals, UTF-8 text, and typed row results. The same definitions that appear in the theorems generate the expected results used in conformance tests. The existing Sated interpreter and C emitter are separate implementations.
 
-The release also checks generated theorems about user-written functions with scalar, text or tagged results through `sated prove`. For text inputs the generated theorem bounds UTF-8 byte length, and a kernel-checked induction relates scalar length to byte length. These proofs are separate from the handwritten model and its 70 theorems. See [Proving a scalar contract](language.md#proving-a-scalar-contract) for the translation boundary and proof replay.
+The release also checks generated theorems about user-written functions with scalar, text, record or tagged results through `sated prove`. For text inputs the generated theorem bounds UTF-8 byte length, and a kernel-checked induction relates scalar length to byte length. The generated proof for `examples/report.sated read_row` unfolds the parser and validator calls and checks the full success or error record. Its text operations implement first-delimiter splitting and checked decimal conversion. Regression tests replay the emitted definitions against fixed inputs in Lean. These proofs are separate from the handwritten model and its 70 theorems. See [Proving a scalar contract](language.md#proving-a-scalar-contract) for the translation boundary and proof replay.
 
 ## Reproduce the checks
 

@@ -12,7 +12,7 @@ Suppose someone changes a threshold from `>= 80` to `> 80`. Both versions have t
 
 Upstream references: [Lean language reference](https://lean-lang.org/doc/reference/latest/), [Rattle language overview](https://github.com/anthropics/rattle/tree/main/rattle), [Rattle and AnTT project overview](https://github.com/anthropics/rattle).
 
-Sated has an original front end and execution model. No Lean or Rattle compiler, parser, proof kernel, or source files are bundled. The kit now includes a separately authored Lean specification, checked using the pinned external toolchain. The `prove` command now translates straight-line functions with scalar or text inputs, scalar, text or tagged results, branches and acyclic calls across modules to replayable Lean obligations. Loops, records and AnTT integration remain open.
+Sated has an original front end and execution model. No Lean or Rattle compiler, parser, proof kernel, or source files are bundled. The kit now includes a separately authored Lean specification, checked using the pinned external toolchain. The `prove` command now translates straight-line functions with scalar, text or record inputs and scalar, text, record or tagged results, branches and acyclic calls across modules to replayable Lean obligations. Loops, lists and AnTT integration remain open.
 
 ## Why these constraints?
 

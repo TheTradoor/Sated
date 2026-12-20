@@ -1,7 +1,17 @@
 import "parser.sated" as parser;
 import "validation.sated" as validation;
 
-fn read_row(line: text, row: u16) -> validation.ReadRow {
+fn read_row(line: text, row: u16) -> validation.ReadRow
+    ensures result == if !line.contains(",") {
+        validation.ReadRow.err(validation.RowError(row, "row", "missing_comma"))
+    } else { if line.before(",").length == 0u16 {
+        validation.ReadRow.err(validation.RowError(row, "name", "empty_name"))
+    } else { if !line.after(",").fits_u16 {
+        validation.ReadRow.err(validation.RowError(row, "count", "invalid_u16"))
+    } else {
+        validation.ReadRow.ok(validation.Attendance(line.before(","), line.after(",").to_u16))
+    } } };
+{
     validation.validate(parser.split_row(line), row)
 }
 

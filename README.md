@@ -2,7 +2,7 @@
 
 **Specification, Analysis, Testing, Execution, and Diagnostics**
 
-Language preview candidate · 0.1.0-alpha.15
+Language preview candidate · 0.1.0-alpha.16
 
 In English, *sated* means fully satisfied. In Sated, a function contract describes what a successful call must satisfy.
 
@@ -81,6 +81,18 @@ sated prove examples/failures/label_width.sated fits --witness 'ééé'
 
 The first proof covers every valid Sated text input. The second covers every combination of reading and tolerance bounds, including the configuration error `{"err":"reversed_bounds"}`. The last command exits 1. Three `é` characters take six UTF-8 bytes, so counting characters lets an oversized value through a four-byte field.
 
+## Prove which row needs fixing
+
+If the count on row 42 is `65536`, the importer must report row 42, the field `count`, and the code `invalid_u16`. A valid row like `José,260` must preserve the name and return the number 260. Both are part of one contract on the [three-module row reader](examples/report.sated).
+
+```sh
+sated prove examples/report.sated read_row --witness 'José,260' 7
+sated run examples/report.sated read_row 'José,65536' 42
+sated prove examples/failures/wrong_error_row.sated check_count --witness '65536' 42
+```
+
+The proof covers every valid input line and every 16-bit row number. The second command returns `{"err":{"row":42,"field":"count","code":"invalid_u16"}}`. The last command checks a version that always blames row 1. It exits 1 and prints the incorrect record.
+
 ## Try it on a real rule
 
 From the repository root, run `sated test examples/industry` to exercise three small apps on both backends. [Stock reservations](examples/industry/stock.sated) return the remaining stock or a typed shortage. [Batch inspection](examples/industry/inspection.sated) checks whether a measurement falls inside an inclusive tolerance band. The suites cover exact stock, an empty bin, both tolerance boundaries, a reversed range and Unicode label limits.
@@ -118,7 +130,7 @@ The starter includes `src/main.sated`, `tests/main.satedtest`, and a README that
 
 ## Run Sated from any project folder
 
-The source ZIP includes `sated.pyz`, a single-file CLI. The local release gate also writes this file separately as `Sated-0.1.0-alpha.15.pyz`. Keep the file anywhere and pass it to Python 3.12 or 3.13. The interpreter and verifier need only Python’s standard library. A native build also needs a C99 compiler named `cc`.
+The source ZIP includes `sated.pyz`, a single-file CLI. The local release gate also writes this file separately as `Sated-0.1.0-alpha.16.pyz`. Keep the file anywhere and pass it to Python 3.12 or 3.13. The interpreter and verifier need only Python’s standard library. A native build also needs a C99 compiler named `cc`.
 
 From the extracted ZIP, try the included workday calculator:
 
