@@ -59,6 +59,10 @@ The Sated and handwritten Move packages share the same native asset adapter and 
 
 Both packages compile to the same 967-byte Move module (SHA-256 `8a6039f3e7087a9dce9e7d5f4648dbf40b74b607010a958eb7d5edf866711741`). Each pays 20,211 gas to publish, 4,890 per valid opening, 30,330 for the 13 primary approvals and 40,074 for the 12 holdout approvals. Each of the 25 transaction gas receipts ties individually. Before the compiler recognized the two-flag transition table, Sated produced a 1,061-byte module and used two additional gas units on each corpus.
 
+### CosmWasm receipts
+
+The fastest preregistered Rust combination was the bit-mask implementation under `-O3 -Oz --converge`. Sated emitted the same 154,731-byte Wasm (SHA-256 `c27ecaddfdbdf750fabdca0f736264d6205a9bf7465b125184bd25cf43fd0bd2`). Each used 379,472,051 guest gas on the primary corpus and 326,618,350 on the holdout. Before lowering the two flags directly, the best Sated build used 379,497,466 and 326,645,030 respectively, and occupied 154,771 bytes. For the separate ranking that also includes the two exploratory controls, see `selected.strongest_measured_rust` and `strongest_comparisons` in the `funded-cosmwasm` CI artifact.
+
 ## Developer change task
 
 The production policy permits either role to start. The frozen maintenance task restricts the first approval to one designated role in temporary copies. Moving the existing Sated policy to Aptos required zero edits to its nine nonblank, noncomment source lines. The new Move asset adapter accounts for 30 such lines, shared by both Aptos implementations. The existing CosmWasm adapter accounts for 85. The handwritten Move policy has six lines and the three preregistered Rust policies have seven to eight.
