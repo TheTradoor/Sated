@@ -51,9 +51,11 @@ def replay(port, work, stdlib, policy, accounts, rows):
     pkg = work / "package"
     src = pkg / "sources"
     src.mkdir(parents=True)
+    # The publish payload includes manifest bytes. Keep the dependency path machine-independent.
+    (work / "move-stdlib").symlink_to(stdlib, target_is_directory=True)
     (pkg / "Move.toml").write_text(
         f'[package]\nname = "Voucher"\nversion = "1.0.0"\n[addresses]\nvoucher = "{issuer}"\n'
-        f'[dependencies]\nMoveStdlib = {{ local = {json.dumps(str(stdlib))} }}\n')
+        '[dependencies]\nMoveStdlib = { local = "../move-stdlib" }\n')
     template = (FIXTURES / "voucher.move.in").read_text()
     (src / "registry.move").write_text(template.replace("    // POLICY", policy))
     aptos("move", "sim", "init", "--path", session)
