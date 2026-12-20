@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sated"
+dynamic = ["version"]
+description = "A language for executable contracts and checked native programs"
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+dependencies = []
+
+[project.scripts]
+sated = "sated.__main__:main"
+
+[tool.setuptools]
+packages = ["sated", "sated.starter"]
+
+[tool.setuptools.dynamic]
+version = {attr = "sated.__version__"}
+
+[tool.setuptools.package-data]
+"sated.starter" = ["*.sated", "*.satedtest", "*.md"]
