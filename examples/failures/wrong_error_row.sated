@@ -1,0 +1,11 @@
+// A per-file constant loses the row that the caller needs to fix.
+record RowError(row: u16, field: text, code: text)
+variant Checked(ok: u16, err: RowError)
+
+fn check_count(count: text, row: u16) -> Checked
+    ensures if count.fits_u16 { result == Checked.ok(count.to_u16) }
+            else { result == Checked.err(RowError(row, "count", "invalid_u16")) };
+{
+    if count.fits_u16 { Checked.ok(count.to_u16) }
+    else { Checked.err(RowError(1u16, "count", "invalid_u16")) }
+}
