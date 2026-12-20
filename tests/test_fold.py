@@ -86,6 +86,19 @@ class Fold(unittest.TestCase):
                   "execution budget exhausted at fold"),
                  ("fn f(n:u8)->u8{fold i in n from a = 255 {a + 1}}", "1", 1, "u8 overflow"),
                  ("fn f(n:u8)->bool{fold i in n from a = false {!a}}", "255", 0, "true")]
+        fixed = "fn f(n:u128)->u8{fold i in n from a = 2 {if a > 0 {a - 1} else {a}}}"
+        later = ("fn id(x:u8)->u8{x} fn f(n:u64)->u8{"
+                 "let v = fold i in n from a = 0 {if a > 0 {a - 1} else {a}}; id(v)}")
+        cases.extend([
+            (fixed, "4095", 0, "0"),
+            (fixed, "4096", 3, "execution budget exhausted at fold"),
+            (fixed, str((1 << 128) - 1), 3, "execution budget exhausted at fold"),
+            (later, "4094", 0, "0"),
+            (later, "4095", 3, "function-call budget exhausted"),
+            ("fn f(n:u8)->u8{fold i in n from a = 0 {if i == 2 {a + 1} else {a}}}", "4", 0, "1"),
+            ("fn gate()->bool{false} fn f(n:u64)->u8{fold i in n from a = 0 {if gate() {1} else {a}}}",
+             "2048", 3, "function-call budget exhausted"),
+        ])
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp, "program.sated")
             binary = Path(tmp, "program")
