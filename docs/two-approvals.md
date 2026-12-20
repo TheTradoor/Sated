@@ -30,4 +30,37 @@ On Solana, the build takes `--target sbpf --first KEY --second KEY --payee KEY -
 
 On CosmWasm, instantiate with the three address strings and one nonzero coin denomination. An execute message of `{}` submits the caller's approval. A query of `{}` returns the state. The replay executes the compiled module in cosmwasm-vm. MultiTest handles bank transfers and atomic batches. These are separate local ledgers.
 
-All three hosts consume `tests/release_cases.csv`. For every row they check the transaction result, the resulting approval state, the escrow balance and the beneficiary balance. A two-call row checks the effect of reverting the whole batch, including any payout made by its first call.
+All four hosts consume `tests/release_cases.csv`. For every row they check the transaction result, the resulting approval state, the escrow balance and the beneficiary balance. A two-call row checks the effect of reverting the whole batch, including any payout made by its first call.
+
+## Native APT escrow and matched comparisons
+
+The Aptos package stores a single `Coin<AptosCoin>` inside a resource under the funder's address. The funder signs `open(first, second, payee, amount)`. Each approver signs `approve(funder)`. Only the configured payee receives the coin. The resource remains after payout, so the same funder cannot reset the escrow or open another one in this module. The package declares an immutable upgrade policy. Losing an approval key before payout can leave the deposit locked.
+
+Build from the repository root using Aptos CLI 9.7.0 and the framework revision pinned in the workflow. The package builder requires an unused destination and an existing local framework checkout. The checkout remains a build dependency of the package.
+
+```sh
+git clone https://github.com/aptos-labs/aptos-framework.git .move-framework
+git -C .move-framework checkout 4f0d278f806da6d7006f98f43a66f774f07e4d37
+python tools/build_release.py --target aptos -o /tmp/funded-aptos --framework .move-framework --address 0xcafe
+aptos move compile --package-dir /tmp/funded-aptos
+sha256sum -c tests/funded/frozen.sha256
+python tools/compare_funded_move.py .move-framework > funded-move.json
+python tools/check_funded_workflow.py .move-framework > funded-workflow.json
+python tools/compare_funded_cw.py /tmp/funded-cw > funded-cw.json
+```
+
+The last command uses Rust 1.100.1, the `wasm32-unknown-unknown` target, both checked-in Cargo lockfiles and Binaryen 123. CI publishes both benchmark-address Move modules, the transaction receipts and all 42 candidate Wasm modules (some are byte-identical). The Rust controls use the same CosmWasm entry points, asset, storage format and settlement logic as the generated Rust. Rust does not run inside the Aptos VM in this comparison.
+
+The primary corpus has 13 transactions and the holdout has 12. Both include rejected batches. In the large-deposit group a call provisionally pays 999,983 units, the next call in the same transaction rejects, and the escrow retains all 999,983. A later valid approval pays the beneficiary once. The Aptos runner reads the escrow resource and five native wallet balances after each transaction, and charges the signing account exactly `receipt.gas_used * gas_unit_price` even on abort. The CosmWasm runner checks the escrow, beneficiary, funder and all other signing roles after each approval, using the VM and MultiTest's transactional bank. Its gas measures guest execution and metered host calls. Bank dispatch and chain transaction fees are outside that meter.
+
+The Sated and handwritten Move packages share the same native asset adapter and are published at the same address in separate genesis sessions. The protocol fixes invalid opening configurations, deposits, account roles, transaction order, expected state and payout. The Rust controls use tuple matching, a state-first branch and a bit mask. All three compete across the seven committed Binaryen profiles. Selection minimizes total primary VM gas, breaking ties by module size and name, before replaying the holdout. Two additional handwritten challengers use a combined invalid-bit mask or a selected opposite role. The report preserves the preregistered three-control ranking and separately selects the fastest among all five handwritten implementations. The table-driven compiler recognizes the complete four-transition relation before emitting bit operations. A change to an admission or successor falls back to general policy lowering.
+
+### Aptos receipts
+
+Both packages compile to the same 967-byte Move module (SHA-256 `8a6039f3e7087a9dce9e7d5f4648dbf40b74b607010a958eb7d5edf866711741`). Each pays 20,211 gas to publish, 4,890 per valid opening, 30,330 for the 13 primary approvals and 40,074 for the 12 holdout approvals. Each of the 25 transaction gas receipts ties individually. Before the compiler recognized the two-flag transition table, Sated produced a 1,061-byte module and used two additional gas units on each corpus.
+
+## Developer change task
+
+The production policy permits either role to start. The frozen maintenance task restricts the first approval to one designated role in temporary copies. Moving the existing Sated policy to Aptos required zero edits to its nine nonblank, noncomment source lines. The new Move asset adapter accounts for 30 such lines, shared by both Aptos implementations. The existing CosmWasm adapter accounts for 85. The handwritten Move policy has six lines and the three preregistered Rust policies have seven to eight.
+
+For this change, every implementation adds one guard in one policy file. Sated regenerates both target policies from that edit. Maintaining independent handwritten Move and Rust policies requires changing two files across the targets. Tests execute all 1,024 typed inputs against an independent four-entry admission table before and after the change. Of the original four accepted inputs, exactly three remain accepted. The eight compiled implementations make 4,096 Move decisions and 12,288 Rust decisions across both versions. These are reproducible implementation counts. No human completion times or learning-curve measurements were collected.

@@ -1,0 +1,36 @@
+module release_addr::two_approvals {
+    use std::signer;
+    use aptos_framework::aptos_coin::AptosCoin;
+    use aptos_framework::coin::{Self, Coin};
+
+    const E_APPROVAL: u64 = 1;
+    const E_CONFIG: u64 = 2;
+    const E_EXISTS: u64 = 3;
+    const E_MISSING: u64 = 4;
+
+    struct Escrow has key {
+        first: address,
+        second: address,
+        payee: address,
+        state: u8,
+        funds: Coin<AptosCoin>,
+    }
+
+    // POLICY
+
+    public entry fun open(funder: &signer, first: address, second: address, payee: address, amount: u64) {
+        assert!(amount > 0 && first != @0x0 && second != @0x0 && payee != @0x0, E_CONFIG);
+        assert!(first != second && first != payee && second != payee, E_CONFIG);
+        assert!(!exists<Escrow>(signer::address_of(funder)), E_EXISTS);
+        move_to(funder, Escrow { first, second, payee, state: 0, funds: coin::withdraw<AptosCoin>(funder, amount) });
+    }
+
+    public entry fun approve(caller: &signer, funder: address) acquires Escrow {
+        assert!(exists<Escrow>(funder), E_MISSING);
+        let escrow = borrow_global_mut<Escrow>(funder);
+        let who = signer::address_of(caller);
+        let next = sated_rule(escrow.state, who == escrow.first, who == escrow.second);
+        escrow.state = next;
+        if (next == 3) { coin::deposit(escrow.payee, coin::extract_all(&mut escrow.funds)) }
+    }
+}

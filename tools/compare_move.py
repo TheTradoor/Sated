@@ -31,9 +31,9 @@ def aptos(*args):
     return json.loads(proc.stdout[start:])["Result"]
 
 
-def fixture_accounts(folder):
+def fixture_accounts(folder, actors=ACTORS):
     keys, addresses = {}, {}
-    for i, name in enumerate(ACTORS, 1):
+    for i, name in enumerate(actors, 1):
         # Public deterministic test identities, used exclusively in offline sessions.
         path = folder / name
         aptos("key", "generate", "--key-type", "ed25519", "--random-seed", f"{i:064x}",

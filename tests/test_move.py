@@ -29,3 +29,12 @@ class MovePolicy(unittest.TestCase):
             self.assertIn(f"if (x0 == {state}) {{ return {state} }}", text)
         self.assertIn("abort 1", text)
         self.assertNotIn("&& x1", text)
+
+    def test_bit_set_requires_the_exact_transition_table(self):
+        rule = ("fn rule(b:bool,s:u8,a:bool)->u8 authorizes a!=b; "
+                "requires s==0 || (s==1 && b) || (s==2 && a); "
+                "{ if s==0 { if a {1} else {2} } else {3} }")
+        self.assertIn("let role = if (x2)", emit(rule))
+        self.assertIn("x1 | role", emit(rule))
+        self.assertNotIn(" | role", emit(rule.replace("else {3}", "else {4}")))
+        self.assertNotIn(" | role", emit(rule.replace("requires s==0", "requires (s==0 && a)")))

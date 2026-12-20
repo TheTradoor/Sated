@@ -46,3 +46,17 @@ def boolean_arms(cases, types, excluded=()):
             if i not in excluded and ty == "bool" and {a[i], b[i]} == {True, False}:
                 return (i, a, b) if a[i] else (i, b, a)
     return None
+
+
+def two_flag_set(cases, types, returns):
+    """Identify the entire admission table for inserting either of two flags once."""
+    if returns != "u8" or sorted(types) != ["bool", "bool", "u8"] or len(cases) != 4:
+        return None
+    state = types.index("u8")
+    roles = [i for i, ty in enumerate(types) if ty == "bool"]
+    expected = {(0, True, False): 1, (0, False, True): 2, (1, False, True): 3, (2, True, False): 3}
+    for first, second in (roles, roles[::-1]):
+        by_role = {(row[state], row[first], row[second]): result for row, result in cases.items()}
+        if by_role == expected:
+            return state, first, second
+    return None

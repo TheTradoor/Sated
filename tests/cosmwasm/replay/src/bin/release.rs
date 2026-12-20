@@ -11,10 +11,10 @@ use cosmwasm_vm::{
 };
 use cw_multi_test::{App, Contract, Executor};
 use serde_json::json;
-use std::{env, fs};
+use std::{cell::Cell, env, fs, rc::Rc};
 
 type Vm = Instance<MockApi, MockStorage, MockQuerier>;
-struct Module(Vec<u8>);
+struct Module(Vec<u8>, Rc<Cell<u64>>);
 
 impl Module {
     fn open(&self, store: &dyn Storage) -> Vm {
@@ -53,10 +53,11 @@ impl Contract<Empty> for Module {
         msg: Vec<u8>,
     ) -> StdResult<Response> {
         let mut vm = self.open(deps.storage);
-        let result = call_instantiate(&mut vm, &env, &info, &msg)
-            .map_err(StdError::msg)?
-            .into_result()
-            .map_err(StdError::msg)?;
+        let before = vm.create_gas_report().remaining;
+        let result = call_instantiate(&mut vm, &env, &info, &msg).map_err(StdError::msg)?;
+        self.1
+            .set(self.1.get() + (before - vm.create_gas_report().remaining));
+        let result = result.into_result().map_err(StdError::msg)?;
         Self::persist(&mut vm, deps.storage);
         Ok(result)
     }
@@ -68,10 +69,11 @@ impl Contract<Empty> for Module {
         msg: Vec<u8>,
     ) -> StdResult<Response> {
         let mut vm = self.open(deps.storage);
-        let result = call_execute(&mut vm, &env, &info, &msg)
-            .map_err(StdError::msg)?
-            .into_result()
-            .map_err(StdError::msg)?;
+        let before = vm.create_gas_report().remaining;
+        let result = call_execute(&mut vm, &env, &info, &msg).map_err(StdError::msg)?;
+        self.1
+            .set(self.1.get() + (before - vm.create_gas_report().remaining));
+        let result = result.into_result().map_err(StdError::msg)?;
         Self::persist(&mut vm, deps.storage);
         Ok(result)
     }
@@ -106,28 +108,70 @@ fn main() {
             )
             .unwrap();
     });
-    let id = app.store_code(Box::new(Module(wasm)));
+    let meter = Rc::new(Cell::new(0));
+    let bytes = wasm.len();
+    let id = app.store_code(Box::new(Module(wasm, meter.clone())));
     let actor = |label: &str| cosmwasm_std::testing::MockApi::default().addr_make(label);
     let first = actor("first");
     let second = actor("second");
     let payee = actor("payee");
     let funder = actor("funder");
     let config = json!({"first":first,"second":second,"payee":payee});
-    let funds = [coin(250_000u128, "utest")];
-    assert!(app
-        .instantiate_contract(id, funder.clone(), &config, &[], "unfunded", None)
-        .is_err());
-    let duplicated = json!({"first":first,"second":first,"payee":payee});
-    assert!(app
-        .instantiate_contract(id, funder.clone(), &duplicated, &funds, "duplicate", None)
-        .is_err());
+    let protocol: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../funded/protocol.json")).unwrap();
     let balance = |app: &App, a: &Addr| app.wrap().query_balance(a, "utest").unwrap().amount;
-    let mut checked = 0;
-    for group in ["forward", "reverse"] {
+    let mut invalid = serde_json::Map::new();
+    for case in protocol["invalid_open"].as_array().unwrap() {
+        let (input, deposit, expected_error) = match case.as_str().unwrap() {
+            "zero_amount" => (config.clone(), vec![], "one funded denomination required"),
+            "same_approvers" => (
+                json!({"first":first,"second":first,"payee":payee}),
+                coins(250000u128, "utest"),
+                "invalid release configuration",
+            ),
+            "payee_is_approver" => (
+                json!({"first":first,"second":second,"payee":second}),
+                coins(250000u128, "utest"),
+                "invalid release configuration",
+            ),
+            other => panic!("unknown configuration case {other}"),
+        };
+        let before = balance(&app, &funder);
+        meter.set(0);
+        let error = app
+            .instantiate_contract(id, funder.clone(), &input, &deposit, "invalid", None)
+            .unwrap_err();
+        assert!(meter.get() > 0);
+        invalid.insert(case.as_str().unwrap().to_string(), json!(meter.get()));
+        assert!(format!("{error:?}").contains(expected_error), "{error:?}");
+        assert_eq!(balance(&app, &funder), before);
+        assert!(balance(&app, &payee).is_zero());
+    }
+
+    let mut rows = Vec::new();
+    let mut opens = serde_json::Map::new();
+    let mut groups = Vec::new();
+    for row in cases.lines().skip(1) {
+        let group = row.split(',').next().unwrap();
+        if !groups.contains(&group) {
+            groups.push(group);
+        }
+    }
+    let mut batches = 0;
+    for group in groups {
+        let amount = protocol["amounts"][group].as_u64().unwrap() as u128;
+        let funds = [coin(amount, "utest")];
         let prior = balance(&app, &payee);
+        let start_funder = balance(&app, &funder);
+        meter.set(0);
         let escrow = app
             .instantiate_contract(id, funder.clone(), &config, &funds, group, None)
             .unwrap();
+        opens.insert(group.to_string(), json!(meter.get()));
+        let start: u8 = app.wrap().query_wasm_smart(&escrow, &Empty {}).unwrap();
+        assert_eq!(start, 0);
+        assert_eq!(balance(&app, &escrow), funds[0].amount);
+        assert_eq!(balance(&app, &funder), start_funder - funds[0].amount);
         for row in cases.lines().skip(1) {
             let fields: Vec<_> = row.split(',').collect();
             let [sequence, role, count, accepted, state, paid] = fields[..] else {
@@ -142,19 +186,40 @@ fn main() {
                 funds: vec![],
             }
             .into();
-            let result = app.execute_multi(actor(role), vec![message; count.parse().unwrap()]);
+            let count: usize = count.parse().unwrap();
+            meter.set(0);
+            let result = app.execute_multi(actor(role), vec![message; count]);
+            let gas = meter.get();
+            assert!(gas > 0);
             assert_eq!(result.is_ok(), accepted == "1", "{row} {result:?}");
+            if let Err(err) = result {
+                assert!(
+                    format!("{err:?}").contains("approval rejected"),
+                    "{row} {err:?}"
+                );
+            }
             let actual: u8 = app.wrap().query_wasm_smart(&escrow, &Empty {}).unwrap();
             assert_eq!(actual, state.parse::<u8>().unwrap(), "{row}");
             let sent = funds[0].amount * paid.parse::<cosmwasm_std::Uint256>().unwrap();
-            assert_eq!(balance(&app, &escrow), funds[0].amount - sent, "{row}");
+            let locked = balance(&app, &escrow);
+            assert_eq!(locked, funds[0].amount - sent, "{row}");
             assert_eq!(balance(&app, &payee), prior + sent, "{row}");
-            checked += 1;
+            assert_eq!(balance(&app, &funder), start_funder - funds[0].amount);
+            for name in ["first", "second", "other"] {
+                assert!(balance(&app, &actor(name)).is_zero());
+            }
+            batches += usize::from(count > 1);
+            rows.push(json!({"case":row,"gas":gas,"locked_utest":locked,"paid_utest":sent}));
         }
     }
-    assert_eq!(checked, cases.lines().skip(1).count());
-    println!(
-        "{}",
-        json!({"target":"CosmWasm VM + MultiTest bank","scenarios":checked,"amount_utest":250000,"atomic_batches":3})
-    );
+    assert_eq!(rows.len(), cases.lines().skip(1).count());
+    let mut report = json!({"target":"CosmWasm VM + MultiTest bank","bytes":bytes,"scenarios":rows.len(),
+                           "atomic_batches":batches,"invalid_open_gas":invalid,"open_gas":opens,"rows":rows});
+    if opens
+        .keys()
+        .all(|group| protocol["amounts"][group].as_u64() == Some(250000))
+    {
+        report["amount_utest"] = json!(250000);
+    }
+    println!("{report}");
 }
