@@ -1,0 +1,8 @@
+// Intentional bug. Replay the first witness with: run ... withdraw 1 1
+fn withdraw(balance: u8, amount: u8) -> u8
+    requires amount > 0 && amount <= balance;
+    ensures result + amount == balance;
+{
+    let remaining = balance - amount;
+    remaining + 1
+}

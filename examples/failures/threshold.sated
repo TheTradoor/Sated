@@ -1,0 +1,3 @@
+// Both functions type-check. They disagree on the exact threshold.
+fn intended(reading: u8) -> bool { reading >= 80 }
+fn candidate(reading: u8) -> bool { reading > 80 }
