@@ -15,6 +15,7 @@ class ScalarProofs(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.work = Path(tmp.name)
+        (self.work / "lean-toolchain").write_bytes((ROOT / "lean-toolchain").read_bytes())
 
     def command(self, *arguments, code=0, env=None):
         result = subprocess.run([sys.executable, "-m", "sated", *arguments], cwd=ROOT,
