@@ -187,3 +187,28 @@ An unannotated function can pass verification. In that case the observation is s
 Exit status 0 means the command succeeded. Status 1 indicates a program fault, contract violation, divergent result, or vacuous check. Status 2 reports syntax, types, arguments, file handling, or build errors. Status 3 means evaluation ran out of budget or the domain was too large. Compiled executables use the same success, argument, contract and budget statuses. Both execution modes report file, line and column for faults in programs loaded from disk.
 
 See [Solana sBPF](sbpf.md) for the executable ABI, supported entry types and VM checks.
+
+
+## Running the portable scalar IR
+
+The same checked source can run through a second evaluator. Try the [inventory example](../examples/portable/inventory.sated) from the project root.
+
+```sh
+python -m sated run examples/portable/inventory.sated reserve 12 5 --engine ir
+python -m sated run examples/portable/inventory.sated reserve 5 12 --engine ir
+python -m sated prove examples/portable/inventory.sated reserve --witness 12 5
+```
+
+The first call returns `7`. The second exits 1 at the precondition. The third asks Lean to check the source contract for every admitted pair of `u64` values. The default `run` engine is `ast`. The native and sBPF compilers still lower the checked source directly. Their output and the IR are checked against independent implementations in the release suite.
+
+### Scalar semantics for compiler targets
+
+| Operation | Observable behavior |
+| --- | --- |
+| Integers and casts | `u8`, `u16`, `u64` and `u128` range from zero to two to the power of their width minus one. A cast preserves the value if it fits the destination type. Out-of-range narrowing faults at the cast. |
+| Arithmetic | Both operands have the same width. Each addition, subtraction and multiplication must fit that width before its result can be used. Integer division rounds down. Division and remainder by zero have distinct faults. |
+| Evaluation | Evaluate arguments and binary operands left to right. Every local initializer runs once in declaration order, even when unused. Evaluate only the selected `if` arm. `&&` skips its right operand when the left is false, and `\|\|` skips it when the left is true. |
+| Function calls | Charge a single shared 4,096-entry budget, including the top-level entry. Evaluate preconditions in order, then locals, the return expression, and postconditions in order with `result` bound. Stop at the first fault. A false clause in execution is a contract failure. An arithmetic fault inside a clause points to the operation that failed. |
+| Diagnostics | A program fault exits 1, an unsupported IR construct exits 2, and budget exhaustion exits 3. Diagnostics keep the source file, line and column, including in imported helpers. |
+
+The IR accepts checked integers, booleans, comparisons, casts, immutable locals, conditionals and acyclic calls across local modules. Lowering checks both branch arms and every statically reachable helper before execution. A reachable fold, text, list or aggregate is diagnosed at its source. Unrelated helpers can still use the full language. An IR run executes one input. Lean's supported proof fragment is described above.
