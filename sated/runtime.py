@@ -56,7 +56,7 @@ class Machine:
         if expr.kind == "literal":
             if op in ("true", "false"):
                 return op == "true"
-            return int(op.removesuffix("u16"))
+            return int(op.partition("u")[0])
         if expr.kind == "name":
             return env[op]
         if expr.kind == "call":
@@ -169,7 +169,7 @@ class Machine:
         env["result"] = result
         for clause in fn.ensures:
             if not self.evaluate(clause, env):
-                detail = f" (result={display(result)})" if fn.returns in DOMAINS else ""
+                detail = f" (result={display(result)})" if fn.returns in MAX_INTEGER or fn.returns == "bool" else ""
                 raise PostconditionFault(f"postcondition failed in {fn.name.spelling}{detail}",
                                          clause.at, result=result)
         return result
@@ -178,6 +178,8 @@ class Machine:
 def input_count(fn):
     if any(element_type(ty) for _, ty in fn.params):
         raise Limit(f"INCONCLUSIVE {fn.name.text}: exhaustive list domains are unsupported", fn.name)
+    if any(ty in ("u64", "u128") for _, ty in fn.params):
+        raise Limit(f"INCONCLUSIVE {fn.name.text}: exhaustive u64/u128 inputs are unsupported; use prove", fn.name)
     if any(ty not in DOMAINS for _, ty in fn.params):
         raise Limit(f"INCONCLUSIVE {fn.name.text}: exhaustive text and aggregate inputs are unsupported", fn.name)
     return prod(len(DOMAINS[ty]) for _, ty in fn.params)

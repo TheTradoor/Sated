@@ -97,8 +97,9 @@ def check(functions):
         if expr.kind == "literal":
             if op in ("true", "false"):
                 return "bool"
-            ty = "u16" if op.endswith("u16") else "u8"
-            integer_value(op.removesuffix("u16"), ty, expr.at)
+            digits, suffix, width = op.partition("u")
+            ty = suffix + width if suffix else "u8"
+            integer_value(digits, ty, expr.at)
             return ty
         if expr.kind == "call":
             if calls is None:

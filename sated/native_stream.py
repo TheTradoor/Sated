@@ -34,6 +34,7 @@ typedef {ctype(state)} StreamState;
 
 static int stream_fault(SatedContext ctx, unsigned row) {{
     fprintf(stderr, "row %u: %s:%d:%d: %s", row, ctx.file, ctx.line, ctx.column, ctx.message);
+    if (ctx.status == 5) fprintf(stderr, " (result=%s)", ctx.wide_result);
     if (ctx.status == 4) {{
         if (ctx.boolean) fprintf(stderr, " (result=%s)", ctx.result ? "true" : "false");
         else fprintf(stderr, " (result=%d)", ctx.result);

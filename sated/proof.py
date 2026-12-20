@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import tempfile
 
-from .runtime import CALL_BUDGET, DOMAINS, Excluded, Fault, Limit, Machine, PostconditionFault, display
+from .runtime import CALL_BUDGET, Excluded, Fault, Limit, Machine, PostconditionFault, display
 from .syntax import MAX_INTEGER, MAX_TEXT_BYTES, SatedError
 
 LEAN_VERSION = "4.19.0"
@@ -22,7 +22,7 @@ class Term:
     calls: str = "0"
 
 
-PROOF_INPUTS = {*DOMAINS, "text"}
+PROOF_INPUTS = {*MAX_INTEGER, "bool", "text"}
 
 
 def entry_fields(functions, fn):
@@ -33,13 +33,13 @@ def entry_fields(functions, fn):
             continue
         schema = functions.types.get(ty)
         if not schema or schema.kind != "record":
-            raise Limit("INCONCLUSIVE: prove entry parameters must be u8, u16, bool, text or a record", token)
+            raise Limit("INCONCLUSIVE: prove entry parameters must be an unsigned integer, bool, text or a record", token)
         fields.extend((f"x{i}.f{j}", field) for j, field in enumerate(schema.fields.values()))
     return fields
 
 
 def default_witness(functions, ty):
-    defaults = {"bool": False, "text": "", "u8": 0, "u16": 0}
+    defaults = {**dict.fromkeys(MAX_INTEGER, 0), "bool": False, "text": ""}
     if ty in defaults:
         return "" if ty == "text" else display(defaults[ty])
     return display({key: defaults[t] for key, t in functions.types[ty].fields.items()})
@@ -216,7 +216,7 @@ class Translation:
         if kind == "literal":
             if node.ty == "bool":
                 return Term("True" if op == "true" else "False")
-            return Term(op.removesuffix("u16"))
+            return Term(op.partition("u")[0])
         if kind == "name":
             return Term(self.names[op])
         if kind in {"record", "variant", "field", "tag_test", "payload"}:
@@ -422,10 +422,11 @@ def prove(functions, fn, witness, emit_lean):
     if any(ty == "text" for _, ty in fields):
         domain = f"all typed inputs (text up to {MAX_TEXT_BYTES:,} UTF-8 bytes each)"
     else:
-        total = prod(len(DOMAINS[ty]) for _, ty in fields)
+        total = prod((2 if ty == "bool" else MAX_INTEGER[ty] + 1) for _, ty in fields)
         noun = "input" if total == 1 else "inputs"
-        domain = f"{total:,} typed {noun}"
-    kind = "scalar" if fn.returns in DOMAINS else "text"
+        count = f"{total:,}" if total.bit_length() <= 1024 else f"2^{total.bit_length() - 1}"
+        domain = f"{count} typed {noun}"
+    kind = "scalar" if fn.returns in MAX_INTEGER or fn.returns == "bool" else "text"
     if fn.returns in functions.types:
         kind = functions.types[fn.returns].kind + " result"
     return (f"PROVED {fn.name.spelling}: checked {kind} contract over {domain} "
