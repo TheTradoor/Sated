@@ -19,6 +19,20 @@ def cases(candidate, oracle):
             if balance < top:
                 w[term] += 1
                 yield tuple(w)
+    # Opcode 5: exercise narrowing on each side before min, even when the
+    # other side would limit the quote. A zero reserve skips only that side.
+    for a, b, ra, rb, supply, minimum in (
+        (top, top, top, top, top, top),
+        (1 << 63, 1, 1, 1, 2, 0),
+        (1, 1 << 63, 1, 1, 2, 0),
+        (top, 0, 1, 0, 1, top),
+        (0, top, 0, 1, 1, top),
+        (6, 5, 4, 3, 7, 10),
+        (6, 5, 4, 3, 7, 11),
+        (1, 1, 0, 0, 1, 0),
+        (1, 1, 1, 1, 0, 0),
+    ):
+        yield (5, a, b, ra, rb, supply, minimum, 0, 0, 0)
     for op in range(1, 15):
         # Mutate one word of an application-shaped draw. Cover both outcomes per operation.
         seen = set()

@@ -19,7 +19,7 @@ class ScalarProofs(unittest.TestCase):
         (self.work / "lean-toolchain").write_bytes((ROOT / "lean-toolchain").read_bytes())
 
     def command(self, *arguments, code=0, env=None):
-        result = subprocess.run([sys.executable, "-m", "sated", *arguments], cwd=ROOT,
+        result = subprocess.run([sys.executable, "-m", "sated", *map(str, arguments)], cwd=ROOT,
                                 env=env, capture_output=True, text=True, timeout=45)
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
         return result.stdout if code == 0 else result.stderr
@@ -96,6 +96,53 @@ fn call(n:u8)->u8 {positive(n)}
             self.assertIn("INCONCLUSIVE", self.command("prove", path, fn, code=3))
         self.assertIn("--witness expects", self.command("prove", path, "positive", "--witness", code=2))
         self.assertIn("expected a decimal", self.command("prove", path, "positive", "--witness", "256", code=2))
+
+    def test_liquidity_rounding_and_narrowing(self):
+        directory = ROOT / "examples/solana"
+        proof = directory / "liquidity_proof.sated"
+        words = directory / "words.sated"
+        maximum = 2**64 - 1
+        witness = json.dumps(dict(zip(("op", *"abcdefghi"), (5, 6, 5, 4, 3, 7, 10, 0, 0, 0))))
+        self.assertIn("PROVED add_liquidity", self.command("prove", proof, "add_liquidity", "--witness", witness))
+        actual = json.loads(self.command("run", directory / "finance.sated", "add_liquidity", witness))
+        self.assertEqual(actual, dict(status=1, p=10, q=6, r=5, s=0, t=0))
+        for fn in ("muldiv", "muldiv_up"):
+            with self.subTest(fn=fn):
+                self.assertIn("PROVED", self.command("prove", proof, fn, "--witness", maximum, maximum, maximum))
+                self.assertIn("witness is excluded", self.command("prove", proof, fn, "--witness", 0, 1, 0, code=3))
+                self.assertIn("u64 overflow", self.command("run", words, fn, 1 << 63, 2, 1, code=1))
+        # (M-1)^2 = M*(M-2) + 1: floor fits exactly, rounding up overflows.
+        boundary = (maximum - 1, maximum - 1, maximum - 2)
+        self.assertEqual(self.command("run", words, "muldiv", *boundary).strip(), str(maximum))
+        self.assertIn("u64 overflow", self.command("run", words, "muldiv_up", *boundary, code=1))
+        self.assertIn("division by zero", self.command("run", words, "muldiv", 0, 1, 0, code=1))
+        self.assertIn("precondition failed in ceil_ratio", self.command("run", words, "muldiv_up", 0, 1, 0, code=1))
+
+    def test_checked_wide_arithmetic_negative_controls(self):
+        path = self.example("""
+fn product(a:u128,b:u128,d:u128)->u128 { a*b/d }
+fn remainder(a:u128,d:u128)->u128 { a%d }
+fn wrong_ceil(a:u64,b:u64,d:u64)->u128
+    requires d > 0u64;
+    ensures result == a.u128*b.u128/d.u128;
+{ (a.u128*b.u128 + (d-1u64).u128)/d.u128 }
+""")
+        maximum = 2**128 - 1
+        self.assertEqual(self.command("run", path, "product", maximum, 1, 1).strip(), str(maximum))
+        # The final mathematical quotient fits, but the eager product overflows first.
+        for fn, args, fault in (
+            ("product", (1 << 127, 2, 2), "u128 overflow"),
+            ("product", (0, 1, 0), "division by zero"),
+            ("remainder", (maximum, 0), "remainder by zero"),
+            ("wrong_ceil", (5, 7, 3), "postcondition failed"),
+        ):
+            with self.subTest(fn=fn, args=args):
+                error = self.command("prove", path, fn, "--witness", *args, code=1)
+                self.assertIn("COUNTEREXAMPLE", error)
+                self.assertIn(fault, error)
+        for fn, args in (("product", (maximum, 1, 1)), ("remainder", (0, 1)), ("wrong_ceil", (3, 7, 3))):
+            with self.subTest(fn=fn):
+                self.assertIn("INCONCLUSIVE", self.command("prove", path, fn, "--witness", *args, code=3))
 
     def test_prover_dependency_is_optional(self):
         env = {**os.environ, "PATH": ""}

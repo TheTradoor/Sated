@@ -1,0 +1,42 @@
+// A contract for the production opcode. Inactive reserves place no limit on shares.
+// Both active quotes must fit before the smaller one is chosen.
+import "finance.sated" as finance;
+import "words.sated" as words;
+
+fn add_liquidity(x: finance.Input) -> finance.Output
+    requires x.e > 0u64 && (x.c > 0u64 || x.d > 0u64);
+    requires x.c == 0u64 || (x.a.u128 * x.e.u128 / x.c.u128 <= 18446744073709551615u128
+        && x.a.u128 * x.e.u128 / x.c.u128 > 0u128 && x.a.u128 * x.e.u128 / x.c.u128 >= x.f.u128);
+    requires x.d == 0u64 || (x.b.u128 * x.e.u128 / x.d.u128 <= 18446744073709551615u128
+        && x.b.u128 * x.e.u128 / x.d.u128 > 0u128 && x.b.u128 * x.e.u128 / x.d.u128 >= x.f.u128);
+    ensures result.status == 1u64 && result.s == 0u64 && result.t == 0u64;
+    // Shares reach one active quote and exceed neither.
+    ensures x.c == 0u64 || result.p.u128 <= x.a.u128 * x.e.u128 / x.c.u128;
+    ensures x.d == 0u64 || result.p.u128 <= x.b.u128 * x.e.u128 / x.d.u128;
+    ensures (x.c > 0u64 && result.p.u128 == x.a.u128 * x.e.u128 / x.c.u128)
+         || (x.d > 0u64 && result.p.u128 == x.b.u128 * x.e.u128 / x.d.u128);
+    ensures result.q.u128 == result.p.u128 * x.c.u128 / x.e.u128
+        + (if result.p.u128 * x.c.u128 % x.e.u128 == 0u128 { 0u128 } else { 1u128 });
+    ensures result.r.u128 == result.p.u128 * x.d.u128 / x.e.u128
+        + (if result.p.u128 * x.d.u128 % x.e.u128 == 0u128 { 0u128 } else { 1u128 });
+    ensures result.q <= x.a && result.r <= x.b;
+{
+    finance.add_liquidity(x)
+}
+
+// The wide-word ABI returns u128, after checking that its quote fits u64.
+fn muldiv(a: u64, b: u64, d: u64) -> u128
+    requires d > 0u64;
+    requires a.u128 * b.u128 / d.u128 <= 18446744073709551615u128;
+    ensures result * d.u128 <= a.u128 * b.u128 && a.u128 * b.u128 - result * d.u128 < d.u128;
+{
+    words.muldiv(a, b, d)
+}
+
+fn muldiv_up(a: u64, b: u64, d: u64) -> u128
+    requires d > 0u64;
+    requires a.u128 * b.u128 / d.u128 + (if a.u128 * b.u128 % d.u128 == 0u128 { 0u128 } else { 1u128 }) <= 18446744073709551615u128;
+    ensures result == a.u128 * b.u128 / d.u128 + (if a.u128 * b.u128 % d.u128 == 0u128 { 0u128 } else { 1u128 });
+{
+    words.muldiv_up(a, b, d)
+}
