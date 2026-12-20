@@ -1,0 +1,190 @@
+// Rootbit v2.3 decisions ABI: ten instruction words and six output words.
+// Funding, ownership and writability checks belong to the sBPF account adapter.
+record Input(op:u64, a:u64, b:u64, c:u64, d:u64, e:u64, f:u64, g:u64, h:u64, i:u64)
+record Output(status:u64, p:u64, q:u64, r:u64, s:u64, t:u64)
+
+fn checked(ok:bool)->bool requires ok; { ok }
+fn min64(a:u64,b:u64)->u64 { if a < b { a } else { b } }
+fn max64(a:u64,b:u64)->u64 { if a > b { a } else { b } }
+fn flag(b:bool)->u64 { if b { 1u64 } else { 0u64 } }
+fn ratios(a:u64,b:u64,d:u64)->u64 { (a.u128 * b.u128 / d.u128).u64 }
+fn ceil_ratio(a:u64,b:u64,d:u64)->u64 requires d > 0u64;
+{ ((a.u128 * b.u128 + (d - 1u64).u128) / d.u128).u64 }
+fn strict_ratio(a:u64,b:u64,d:u64)->u64 { ((a.u128*b.u128-1u128)/d.u128).u64 }
+fn protocol(rate:u64)->u64 {
+    min64(rate / 2u64,2500000u64) + if rate > 10000000u64 { (rate - 10000000u64) / 10u64 } else { 0u64 }
+}
+fn wallet(x:Input)->Output
+    requires x.a >= 10000000u64 && x.c >= 1u64 && x.c <= 10000u64;
+{
+    let limit = ratios(max64(x.a,x.b),x.c,10000u64);
+    let left = if x.d < limit { limit - x.d } else { 0u64 };
+    Output(1u64,limit,left,flag(x.e <= left),0u64,0u64)
+}
+fn claim(x:Input)->Output requires x.b > 0u64 && x.a <= x.b && x.c <= x.b;
+{ Output(1u64,ratios(x.a,x.d,x.b),ratios(x.a,x.b-x.c,x.b),0u64,0u64,0u64) }
+
+fn swap(x:Input)->Output
+    requires x.f >= 500000u64 && x.f <= 890000000u64 && x.g <= 10000u64;
+{
+    let reserve_in = x.a+x.c;
+    let reserve_out = x.b+x.d;
+    let reserves_ok = checked(reserve_in > 0u64 && reserve_out > 0u64);
+    let on_input = x.op == 3u64;
+    let amount = if on_input { x.e } else { ratios(reserve_out,x.e,reserve_in+x.e) };
+    let amount_ok = checked(on_input || amount < x.b);
+    let fee = ceil_ratio(amount,x.f,1000000000u64);
+    let share = ceil_ratio(amount,protocol(x.f),1000000000u64);
+    let fee_ok = checked(fee < amount);
+    let net = amount-fee;
+    let reinvest = ratios(fee-share,x.g,10000u64);
+    let gross = if on_input { ratios(reserve_out,net,reserve_in+net) } else { amount };
+    let output_ok = checked(gross > 0u64 && gross < x.b);
+    if on_input { Output(1u64,gross,x.a+net+reinvest,x.b-gross,fee-share-reinvest,share) }
+    else { Output(1u64,net,x.a+x.e,x.b-gross+reinvest,fee-share-reinvest,share) }
+}
+fn add_liquidity(x:Input)->Output requires x.e > 0u64 && (x.c > 0u64 || x.d > 0u64);
+{
+    let first = if x.c > 0u64 { ratios(x.a,x.e,x.c) } else { 18446744073709551615u64 };
+    let shares = if x.d > 0u64 { min64(first,ratios(x.b,x.e,x.d)) } else { first };
+    let minimum_met = checked(shares > 0u64 && shares >= x.f);
+    let ca = ceil_ratio(shares,x.c,x.e);
+    let cb = ceil_ratio(shares,x.d,x.e);
+    let fits = checked(ca <= x.a && cb <= x.b);
+    Output(1u64,shares,ca,cb,0u64,0u64)
+}
+fn remove_liquidity(x:Input)->Output requires x.a > 0u64 && x.a <= x.d;
+{
+    let first = ratios(x.a,x.b,x.d);
+    let second = ratios(x.a,x.c,x.d);
+    let enough = checked(first >= x.e && second >= x.f);
+    Output(1u64,first,second,0u64,0u64,0u64)
+}
+fn purchase_cost(base:u64)->u64 {
+    base + (base*195u64+9999u64)/10000u64 + (base*30u64+9999u64)/10000u64
+}
+fn purchase(x:Input)->Output
+    requires x.a >= 10000000u64 && x.b >= 10000000u64 && x.b <= 91492610144u64;
+{
+    let budget = min64(x.a,x.b);
+    let cash = budget-budget/20u64;
+    let estimate = cash*10000u64/10225u64;
+    let base = fold j in 2 from guess = estimate {
+        if purchase_cost(guess) > cash { guess-1u64 } else { guess }
+    };
+    let bought = min64(strict_ratio(base,1073000000000000u64,30000000000u64+base),793100000000000u64);
+    let actual = ratios(30000000000u64,bought,1073000000000000u64-bought)+1u64;
+    let spent = purchase_cost(actual);
+    let accurate = checked(spent <= cash && cash-spent <= 2u64);
+    let used = min64(spent+spent/19u64,budget);
+    let exact = checked(used-used/20u64 == spent);
+    Output(1u64,bought,used,used/20u64,spent,x.a-used)
+}
+record Power(factor:u64, base:u64, exponent:u64)
+fn square_step(p:Power)->Power {
+    let scale = 1000000000000000000u64;
+    let factor = if p.exponent%2u64 == 1u64 { ratios(p.factor,p.base,scale) } else { p.factor };
+    let next = p.exponent/2u64;
+    Power(factor,if next > 0u64 { ratios(p.base,p.base,scale) } else { p.base },next)
+}
+fn scaled_power(base:u64,k:u64)->u64 requires k <= 65535u64;
+{
+    let p = fold j in 16 from state = Power(1000000000000000000u64,base,k) {
+        if state.exponent > 0u64 { square_step(state) } else { state }
+    };
+    p.factor
+}
+fn schedule(x:Input)->Output
+    requires x.a <= 2u64 && x.b >= 500000u64 && x.b <= 890000000u64 && x.c <= 65535u64;
+    requires x.h <= 16777215u64 && x.i <= 16777215u64;
+    requires x.a != 1u64 || x.c*x.e <= x.b;
+    requires x.a != 2u64 || x.e <= 10000u64;
+{
+    let k = if x.d == 0u64 || x.g < x.f { x.c } else { min64(x.c,(x.g-x.f)/x.d) };
+    let price = if x.a == 0u64 || x.d == 0u64 { x.b } else {
+        if x.a == 1u64 { x.b-k*x.e } else {
+            ratios(x.b,scaled_power((10000u64-x.e)*100000000000000u64,k),1000000000000000000u64)
+        }
+    };
+    let variable = ceil_ratio(x.h*x.h,x.i,100000000000u64);
+    let total = min64(price+variable,890000000u64);
+    Output(1u64,price,variable,total,protocol(total),0u64)
+}
+fn vesting(x:Input)->Output {
+    let value = if x.f < x.a { 0u64 } else {
+        x.c + (if x.b > 0u64 { min64(x.e,(x.f-x.a)/x.b) } else { x.e }) * x.d
+    };
+    Output(1u64,value,0u64,0u64,0u64,0u64)
+}
+fn vault_coverage(x:Input)->Output {
+    Output(1u64,x.a-x.b-x.c-x.d,x.e-x.f-x.g-x.h,0u64,0u64,0u64)
+}
+fn rent(x:Input)->Output
+    requires x.b <= 10485760u64 && x.d <= 10485760u64 && x.e <= 4294967295u64;
+    requires x.f == 1u64 || x.f == 2u64;
+{
+    let old = (128u64+x.b)*x.e*x.f;
+    let fresh = (128u64+x.d)*x.e*x.f;
+    let allowed = x.c == 0u64 || x.c >= fresh || (x.b == x.d && x.c <= x.a && x.a < old);
+    Output(1u64,old,fresh,flag(allowed),0u64,0u64)
+}
+// The reference specifies word wrapping before division and before the 40-bit cap.
+fn wrap_add(a:u64,b:u64)->u64 {
+    let room = 18446744073709551615u64-b;
+    if a > room { a-room-1u64 } else { a+b }
+}
+fn compute_budget(x:Input)->Output
+    requires x.a <= 1u64 && x.b <= 4294967295u64 && x.c <= 4294967295u64;
+    requires x.d >= 32768u64 && x.d <= 262144u64 && x.d%1024u64 == 0u64;
+    requires x.f >= 1u64 && x.f <= 65535u64;
+    requires x.a != 0u64 || x.c > 0u64;
+{
+    let units = min64(x.b,1400000u64);
+    let tip = if x.a == 1u64 { x.e } else {
+        if x.e > 13176245766935u64 { 18446744073709551615u64 } else {
+            wrap_add(x.e*units,999999u64)/1000000u64
+        }
+    };
+    let fees = x.f*5000u64;
+    let total = if tip > 18446744073709551615u64-fees { 18446744073709551615u64 } else { tip+fees };
+    Output(1u64,units,min64(x.c,67108864u64),tip,total,0u64)
+}
+fn priority(x:Input)->Output
+    requires x.a >= 1u64 && x.a <= 12u64 && x.b <= 16320u64 && x.c <= 16320u64 && x.d <= 16320u64;
+    requires x.e <= 64u64 && x.g <= 1400000u64 && x.h <= 67108864u64;
+{
+    let pages = if x.h > 0u64 { (x.h+32767u64)/32768u64 } else { 1u64 };
+    let cost = x.a*720u64+x.b*2400u64+x.c*6690u64+x.d*4800u64+x.e*300u64+min64(x.f,65535u64)/4u64+x.g+pages*8u64;
+    let reward = min64(wrap_add(x.i,2500u64*(x.a+x.b+x.c+x.d)),1099511627775u64);
+    Output(1u64,cost,reward*1000000u64/(cost+1u64),0u64,0u64,0u64)
+}
+fn admission(x:Input)->Output
+    requires x.a <= 50000000u64 && x.b <= 50000000u64 && x.c <= 20000000u64;
+    requires x.d <= 4294967295u64 && x.e <= 4294967295u64;
+{
+    let block = x.a+x.d;
+    let allocation = x.b+x.e;
+    let hottest = x.c+x.d;
+    Output(1u64,flag(block <= 50000000u64 && allocation <= 50000000u64 && hottest <= 20000000u64),
+           block,allocation,hottest,0u64)
+}
+fn dispatch(x:Input)->Output requires x.op >= 1u64 && x.op <= 14u64;
+{
+    if x.op == 10u64 { vault_coverage(x) } else {
+        if x.op <= 7u64 {
+            if x.op <= 2u64 { if x.op == 1u64 { wallet(x) } else { claim(x) } }
+            else { if x.op <= 4u64 { swap(x) } else {
+                if x.op == 5u64 { add_liquidity(x) } else {
+                    if x.op == 6u64 { remove_liquidity(x) } else { purchase(x) }
+                }
+            } }
+        } else {
+            if x.op <= 9u64 { if x.op == 8u64 { schedule(x) } else { vesting(x) } }
+            else { if x.op == 11u64 { rent(x) } else {
+                if x.op == 12u64 { compute_budget(x) } else {
+                    if x.op == 13u64 { priority(x) } else { admission(x) }
+                }
+            } }
+        }
+    }
+}
