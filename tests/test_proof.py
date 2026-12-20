@@ -231,3 +231,80 @@ fn short_and(x:u8)->bool ensures result == (x < 255); {x < 255 && true_if_room(x
         self.assertIn("PROVED guarded", self.command("prove", path, "guarded"))
         self.assertIn("INCONCLUSIVE", self.command("prove", path, "too_many", code=3))
         self.assertIn("budget exhausted", self.command("run", path, "too_many", "true", code=3))
+
+    def test_reservation_contract_and_caller_replay(self):
+        stock = ROOT / "examples/industry/stock.sated"
+        for entry in ("reserve", "backorder"):
+            self.assertIn("4,294,967,296 typed inputs",
+                          self.command("prove", stock, entry, "--witness", "4", "6"))
+            proof = self.command("prove", stock, entry, "--witness", "4", "4", "--emit-lean")
+            file = self.work / "Stock.lean"
+            file.write_text(proof, encoding="utf-8")
+            replay = subprocess.run(["lean", "-t", "0", "-DwarningAsError=true", file.name],
+                                    cwd=self.work, capture_output=True, text=True, timeout=30)
+            self.assertEqual(replay.returncode, 0, replay.stdout + replay.stderr)
+            self.assertIn("'SatedProof.all_inputs'", replay.stdout)
+        for entry, expected in (("reserve", ['{"ok":0}', '{"err":2}', '{"ok":65535}', '{"err":65535}']),
+                                ("backorder", ["0", "2", "0", "65535"])):
+            binary = self.work / entry
+            self.command("build", stock, entry, "-o", binary)
+            for args, answer in zip([("4", "4"), ("4", "6"), ("65535", "0"), ("0", "65535")], expected):
+                self.assertEqual(self.command("run", stock, entry, *args).strip(), answer)
+                self.assertEqual(subprocess.check_output([binary, *args], text=True).strip(), answer)
+
+    def test_reservation_negative_controls(self):
+        for name, entry, good, bad, fault, detail in (
+                ("reservation_boundary", "reserve", ("5", "4"), ("4", "4"),
+                 "postcondition failed in reserve", 'result={"err":0}'),
+                ("inactive_reservation", "remaining", ("4", "4"), ("4", "6"),
+                 "inactive variant alternative ok", "inactive variant alternative ok")):
+            with self.subTest(example=name):
+                path = ROOT / f"examples/failures/{name}.sated"
+                self.assertIn("INCONCLUSIVE", self.command("prove", path, entry, "--witness", *good, code=3))
+                err = self.command("prove", path, entry, "--witness", *bad, code=1)
+                self.assertIn(f"COUNTEREXAMPLE {entry}({', '.join(bad)})", err)
+                self.assertIn(detail, err)
+                self.assertIn(fault, self.command("run", path, entry, *bad, code=1))
+                binary = self.work / name
+                self.command("build", path, entry, "-o", binary)
+                native = subprocess.run([binary, *bad], capture_output=True, text=True)
+                self.assertEqual(native.returncode, 1)
+                self.assertIn(fault, native.stderr)
+
+    def test_mixed_payloads_distinct_tags_and_helper_parameters(self):
+        path = self.example("""
+variant Answer(flag: bool, count: u8, total: u16)
+fn flag(x:bool)->Answer {Answer.flag(x)}
+fn select(b:bool,x:u8)->Answer {if b {Answer.count(x)} else {Answer.total(x.u16)}}
+fn read(a:Answer)->u16 requires a.is_count || a.is_total;
+{if a.is_total {a.total} else {a.count.u16}}
+fn caller(b:bool,x:u8)->u16 ensures result == x.u16; {read(select(b,x))}
+fn flags(b:bool)->bool ensures result == b; {flag(b).flag}
+fn same(x:u8)->bool ensures !result; {Answer.count(x) == Answer.total(x.u16)}
+fn equal(b:bool)->bool ensures result; {flag(b) == Answer.flag(b)}
+fn safe(b:bool)->bool ensures result; {let a=flag(b); !a.is_count || a.count == 3}
+fn constructed(x:u8)->Answer {Answer.count(x + 1)}
+fn miscount(x:u8)->Answer ensures result == Answer.count(x);
+{Answer.count(if x == 3 {0} else {x})}
+fn inactive(b:bool)->bool {let a=select(b,0); a.flag}
+""")
+        for entry in ("caller", "flags", "same", "equal", "safe"):
+            self.assertIn("PROVED", self.command("prove", path, entry))
+        self.assertIn("INCONCLUSIVE", self.command("prove", path, "constructed", code=3))
+        self.assertIn("u8 overflow", self.command("prove", path, "constructed", "--witness", "255", code=1))
+        self.assertIn("inactive variant alternative flag", self.command("prove", path, "inactive", code=1))
+        self.assertIn("INCONCLUSIVE", self.command("prove", path, "miscount", code=3))
+        self.assertIn('result={"count":0}', self.command("prove", path, "miscount", "--witness", "3", code=1))
+        self.assertIn("entry parameters", self.command("prove", path, "read", code=3))
+
+    def test_variant_scope_fails_closed_for_text_and_records(self):
+        path = self.example("""
+record Row(n:u8)
+variant Mixed(ok:u8, err:text)
+variant Tagged(row:Row, other:u8)
+fn text_case()->Mixed {Mixed.ok(0)}
+fn row_case()->Tagged {Tagged.other(0)}
+fn local()->bool {let m=Mixed.ok(0); m.is_ok}
+""")
+        for entry in ("text_case", "row_case", "local"):
+            self.assertIn("unsupported proof type", self.command("prove", path, entry, code=3))
