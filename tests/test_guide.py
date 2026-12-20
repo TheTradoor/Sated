@@ -24,5 +24,5 @@ class Guide(unittest.TestCase):
             for uri in re.findall(r"\]\(([^)]+)\)", path.read_text()):
                 if uri.startswith(("https://", "#")):
                     continue
-                target = (path.parent / uri).resolve()
+                target = (path.parent / uri.partition("#")[0]).resolve()
                 self.assertTrue(target.is_relative_to(ROOT) and target.exists(), (path.name, uri))
