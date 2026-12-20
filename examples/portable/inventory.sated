@@ -1,0 +1,6 @@
+fn reserve(available: u64, requested: u64) -> u64
+    requires requested <= available;
+    ensures result + requested == available;
+{
+    available - requested
+}
