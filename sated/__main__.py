@@ -1,5 +1,6 @@
 """Command line entry point for the Sated experiment."""
 import argparse
+import json
 from pathlib import Path
 import os
 import shutil
@@ -16,7 +17,36 @@ from .stream_io import StreamError, process
 from .syntax import SatedError, MAX_INTEGER, MAX_LIST, element_type, validate_text
 
 
-def input_value(text, ty):
+def unique_fields(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise SatedError(f"duplicate record field '{key}'")
+        obj[key] = value
+    return obj
+
+
+def input_value(text, ty, types=None):
+    schema = types.get(ty) if types else None
+    if schema and schema.kind == "record":
+        try:
+            obj = json.loads(text, object_pairs_hook=unique_fields)
+        except (ValueError, RecursionError):
+            raise SatedError(f"expected a JSON object for {ty}") from None
+        if not isinstance(obj, dict) or obj.keys() != schema.fields.keys():
+            raise SatedError(f"{ty} expects exactly these fields: {', '.join(schema.fields)}")
+        result = {}
+        for key, field_type in schema.fields.items():
+            value = obj[key]
+            if field_type == "text" and isinstance(value, str):
+                result[key] = validate_text(value)
+                continue
+            valid_bool = field_type == "bool" and isinstance(value, bool)
+            valid_int = field_type in MAX_INTEGER and type(value) is int and 0 <= value <= MAX_INTEGER[field_type]
+            if not (valid_bool or valid_int):
+                raise SatedError(f"{ty}.{key} expects a {field_type} value")
+            result[key] = value
+        return result
     if ty == "text":
         return validate_text(text)
     elem = element_type(ty)
@@ -66,7 +96,7 @@ def main(argv=None):
         ("check", "check names, types and the call graph"),
         ("run", "interpret one function with checked contracts"),
         ("verify", "enumerate a complete finite input domain"),
-        ("prove", "prove a scalar, text or tagged-result contract using the pinned Lean toolchain"),
+        ("prove", "prove a scalar, text, record or tagged-result contract using the pinned Lean toolchain"),
         ("compare", "compare admission and outputs across two complete input domains"),
         ("emit-c", "write C99 for an executable to stdout"),
         ("build", "compile a native executable using cc"),
@@ -140,16 +170,14 @@ def main(argv=None):
                 raise SatedError(f"unknown entry '{args.other}'")
             print(compare(functions, entry, entries[args.other], args.max_cases))
         elif args.command == "prove":
-            from .proof import PROOF_INPUTS, prove
+            from .proof import default_witness, entry_fields, prove
+            entry_fields(functions, entry)
             values = args.witness
             if values is None:
-                defaults = {"bool": "false", "text": ""}
-                values = [defaults.get(ty, "0") for _, ty in entry.params]
+                values = [default_witness(functions, ty) for _, ty in entry.params]
             if len(values) != len(entry.params):
                 raise SatedError(f"--witness expects {len(entry.params)} values", entry.name)
-            if any(ty not in PROOF_INPUTS for _, ty in entry.params):
-                raise Limit("INCONCLUSIVE: prove entry parameters must be u8, u16, bool or text", entry.name)
-            witness = [input_value(value, ty) for value, (_, ty) in zip(values, entry.params)]
+            witness = [input_value(value, ty, functions.types) for value, (_, ty) in zip(values, entry.params)]
             print(prove(functions, entry, witness, args.emit_lean))
         elif args.command == "verify":
             for fn in ([entry] if entry else functions.entries.values()):
@@ -157,7 +185,7 @@ def main(argv=None):
         elif args.command == "run":
             if len(args.values) != len(entry.params):
                 raise SatedError(f"'{entry.name.text}' expects {len(entry.params)} arguments")
-            values = [input_value(value, ty) for value, (_, ty) in zip(args.values, entry.params)]
+            values = [input_value(value, ty, functions.types) for value, (_, ty) in zip(args.values, entry.params)]
             print(display(Machine(functions).invoke(entry, values)))
         elif args.command == "emit-c":
             sys.stdout.write(emit(functions, entry))
