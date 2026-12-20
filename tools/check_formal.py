@@ -20,6 +20,7 @@ from tools.check_wide import check_wide
 from tools.check_text import check_text
 from sated.checker import load
 from sated.native import emit
+from sated.portable_ir import execute, lower_entry
 from sated.proof import LEAN_COMMIT
 from sated.runtime import CALL_BUDGET, DOMAINS, Excluded, Fault, Limit, Machine, display
 
@@ -160,9 +161,9 @@ def fault_code(message):
     raise RuntimeError(f"unknown Sated fault: {message}")
 
 
-def interpret(functions, fn, args, verify_entry=False):
+def observe(call, *args, **kwargs):
     try:
-        value = Machine(functions).invoke(fn, args, verify_entry=verify_entry)
+        value = call(*args, **kwargs)
     except Excluded:
         return Observation("excluded")
     except Limit as exc:
@@ -211,22 +212,29 @@ def read_row(stream, prefix, length=None):
 def compare_all(lean, native, functions):
     counts = {}
     verify_count = 0
+    ir_count = 0
     with lean.open() as spec, native.open() as compiled:
         for name in FIXTURES:
             count = 0
             outcomes = Counter()
             fn = functions[name]
+            ir = None if name in FOLDS else lower_entry(functions, fn)
             modes = 1 if name in OPS else 2
             for args in product(*(DOMAINS[ty] for ty in expected_types(name))):
                 identity = [name, *map(display, args)]
                 model = read_row(spec, identity, modes)
                 fields = read_row(compiled, [name, *(str(int(x)) for x in args)])
                 c = decode_native(fields, fn.returns)
-                py = interpret(functions, fn, args)
+                py = observe(Machine(functions).invoke, fn, args)
                 if model[0] != py.value or c != py:
                     raise RuntimeError(f"mismatch at {identity}: Lean={model[0]} interpreter={py} native={c}")
+                if ir is not None:
+                    observed = observe(execute, ir, args)
+                    if observed != py:
+                        raise RuntimeError(f"IR mismatch at {identity}: interpreter={py} IR={observed}")
+                    ir_count += 1
                 if modes == 2:
-                    entry = interpret(functions, fn, args, verify_entry=True)
+                    entry = observe(Machine(functions).invoke, fn, args, verify_entry=True)
                     if model[1] != entry.value:
                         raise RuntimeError(f"entry mismatch at {identity}: Lean={model[1]} interpreter={entry}")
                     verify_count += 1
@@ -236,7 +244,7 @@ def compare_all(lean, native, functions):
         if spec.readline() or compiled.readline():
             raise RuntimeError("unexpected rows after declared domains")
     return {"three_way_calls": sum(item["rows"] for item in counts.values()),
-            "lean_interpreter_verify_entry": verify_count, "by_function": counts}
+            "portable_ir_calls": ir_count, "lean_interpreter_verify_entry": verify_count, "by_function": counts}
 
 
 def main():
