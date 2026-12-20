@@ -1,6 +1,7 @@
 """Attribute opcode 5's guest instruction counts in the pinned Rootbit LiteSVM replay."""
 import argparse
 from collections import Counter
+from contextlib import contextmanager
 import csv
 import hashlib
 import json
@@ -25,7 +26,7 @@ print(emit_sbpf(f, f["dispatch"]))
 """
 
 
-def profile_traces(folder, rows, metered):
+def profile_traces(folder, rows, metered, trace_dir):
     names = {}
     for line in (folder / "link.map").read_text().splitlines()[1:]:
         address, _, size, align, symbol = line.split(maxsplit=4)
@@ -37,7 +38,7 @@ def profile_traces(folder, rows, metered):
     visits, inclusive, calls = Counter(), Counter(), Counter()
     costs, tail_visits = Counter(), Counter()
     stats = summary(metered)
-    files = list((folder / "trace").glob("*.regs"))
+    files = list(trace_dir.glob("*.regs"))
     for path in files:
         stack = []
         parent = None
@@ -73,31 +74,29 @@ def profile_traces(folder, rows, metered):
             "division_helper_calls": calls, "inclusive_division_helper_instructions": inclusive}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def profile_arguments(description):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("replay", type=Path, help="directory produced by test_sbpf.sh")
     parser.add_argument("--checkout", type=Path, default=ROOT, help="Sated revision to profile")
     parser.add_argument("--elf", type=Path, help="measured deployment ELF for the selected revision")
-    parser.add_argument("--full-width", action="store_true",
-                        help="trace all 5,000 odd case IDs (full-width draws) instead of the mixed sample")
-    args = parser.parse_args()
-    platform = Path(os.environ["SATED_PLATFORM_TOOLS"]).resolve()
-    target = Path(os.environ.get("CARGO_TARGET_DIR", args.replay / "target")).resolve()
-    vectors = (args.replay / "full.csv").read_bytes()
+    return parser
+
+
+def pinned_rows(replay, opcode):
+    vectors = (replay / "full.csv").read_bytes()
     if hashlib.sha256(vectors).hexdigest() != RELEASE_INPUTS:
         raise ValueError("expected the pinned release corpus")
-    deposits = [line for line in vectors.splitlines() if line.split(b",", 2)[1] == b"5"]
-    if args.full_width:
-        rows = [line for line in deposits if int(line.split(b",", 1)[0]) % 2 == 1]
-        if len(rows) != 5000:
-            raise ValueError("expected 5,000 full-width deposits")
-    else:
-        rows = deposits[::101]
+    return [line for line in vectors.splitlines() if line.split(b",", 2)[1] == opcode]
+
+
+@contextmanager
+def profile_program(args):
+    platform = Path(os.environ["SATED_PLATFORM_TOOLS"]).resolve()
     measured = (args.elf or args.replay / "bin/c/full.so").read_bytes()
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
         # Import the frontend from the requested checkout, even if another Sated is installed.
-        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "SBF_TRACE_FILTER")}
+        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "SBF_TRACE_FILTER", "SBF_TRACE_DIR")}
         source = subprocess.check_output([sys.executable, "-c", EMIT], cwd=args.checkout, env=env, text=True)
         link_sbpf(source, platform, folder, symbol_map=True)
         if (folder / "program.so").read_bytes() != measured:
@@ -105,12 +104,36 @@ def main():
         slot = folder / "bin/c"
         slot.mkdir(parents=True)
         (folder / "full.so").rename(slot / "full.so")
-        (folder / "full.csv").write_bytes(b"\n".join(rows) + b"\n")
+        yield folder, hashlib.sha256(measured).hexdigest()
+
+
+def trace_batch(folder, target, rows):
+    (folder / "full.csv").write_bytes(b"\n".join(rows) + b"\n")
+    with TemporaryDirectory(dir=folder) as trace:
+        env = {k: v for k, v in os.environ.items() if k != "SBF_TRACE_FILTER"}
         output = subprocess.check_output([target / "release/decisions", "--full", "c"], cwd=folder,
-                                         env={**env, "SBF_TRACE_DIR": "trace"}, text=True)
-        report = profile_traces(folder, rows, [int(r["cu"]) for r in csv.DictReader(output.splitlines())])
+                                         env={**env, "SBF_TRACE_DIR": trace}, text=True)
+        metered = [int(row["cu"]) for row in csv.DictReader(output.splitlines())]
+        return profile_traces(folder, rows, metered, Path(trace))
+
+
+def main():
+    parser = profile_arguments(__doc__)
+    parser.add_argument("--full-width", action="store_true",
+                        help="trace all 5,000 odd case IDs (full-width draws) instead of the mixed sample")
+    args = parser.parse_args()
+    target = Path(os.environ.get("CARGO_TARGET_DIR", args.replay / "target")).resolve()
+    deposits = pinned_rows(args.replay, b"5")
+    if args.full_width:
+        rows = [line for line in deposits if int(line.split(b",", 1)[0]) % 2 == 1]
+        if len(rows) != 5000:
+            raise ValueError("expected 5,000 full-width deposits")
+    else:
+        rows = deposits[::101]
+    with profile_program(args) as (folder, digest):
+        report = trace_batch(folder, target, rows)
         report["cohort"] = "full-width" if args.full_width else "mixed sample"
-        report["elf_sha256"] = hashlib.sha256(measured).hexdigest()
+        report["elf_sha256"] = digest
         print(json.dumps(report, indent=2))
 
 

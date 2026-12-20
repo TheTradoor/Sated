@@ -33,6 +33,13 @@ def cases(candidate, oracle):
         (1, 1, 1, 1, 0, 0),
     ):
         yield (5, a, b, ra, rb, supply, minimum, 0, 0, 0)
+    # Flat factors, zero factors and adjacent exponents exercise floor rounding
+    # and the final change of state before the power fold becomes stationary.
+    for reduction in (0, 1, 9999, 10000):
+        for exponent in (0, 1, 2, 3, 255, 256, 32768, 65535):
+            yield (8, 2, 890000000, exponent, 1, reduction, 0, exponent, 16777215, 16777215)
+    yield (8, 2, 890000000, 65536, 1, 0, 0, 0, 0, 0)
+    yield (8, 2, 890000000, 65535, 1, 10001, 0, 0, 0, 0)
     for op in range(1, 15):
         # Mutate one word of an application-shaped draw. Cover both outcomes per operation.
         seen = set()
