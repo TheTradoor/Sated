@@ -1,0 +1,9 @@
+{
+  "size": ["-Oz"],
+  "speed": ["-O3"],
+  "balanced": ["-Os"],
+  "size2": ["-Oz", "-Oz"],
+  "speed-size": ["-O3", "-Oz"],
+  "converge": ["-Oz", "--converge"],
+  "speed-converge": ["-O3", "-Oz", "--converge"]
+}
