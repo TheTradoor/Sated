@@ -1,0 +1,12 @@
+import "parser.sated" as parser;
+
+record Attendance(name: text, count: u16)
+record RowError(row: u16, field: text, code: text)
+variant ReadRow(ok: Attendance, err: RowError)
+
+fn validate(fields: parser.Fields, row: u16) -> ReadRow {
+    if !fields.has_comma { ReadRow.err(RowError(row, "row", "missing_comma")) }
+    else { if fields.name.length == 0u16 { ReadRow.err(RowError(row, "name", "empty_name")) }
+    else { if !fields.count.fits_u16 { ReadRow.err(RowError(row, "count", "invalid_u16")) }
+    else { ReadRow.ok(Attendance(fields.name, fields.count.to_u16)) } } }
+}

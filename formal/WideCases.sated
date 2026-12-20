@@ -1,0 +1,11 @@
+// Boundary and generated fixtures. The attendance entries live in examples/attendance.sated.
+fn add_word(a:u16, b:u16)->u16 { a + b }
+fn sub_word(a:u16, b:u16)->u16 { a - b }
+fn mul_word(a:u16, b:u16)->u16 { a * b }
+fn div_word(a:u16, b:u16)->u16 { a / b }
+fn rem_word(a:u16, b:u16)->u16 { a % b }
+fn widen_byte(a:u8)->u16 { a.u16 }
+fn narrow_word(a:u16)->u8 { a.u8 }
+fn list_size(xs:list<u16>)->u8 { xs.length }
+fn bool_at(xs:list<bool>, i:u16)->bool { xs[i] }
+fn byte_at(xs:list<u8>, i:u16)->u8 { xs[i] }

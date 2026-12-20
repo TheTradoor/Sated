@@ -1,0 +1,11 @@
+// A reversed tolerance band signals a configuration error.
+variant Inspection(ok: bool, err: text)
+
+fn inspect(reading: u16, low: u16, high: u16) -> Inspection
+    ensures result.is_ok == (low <= high);
+    ensures if result.is_ok { result.ok == (reading >= low && reading <= high) }
+            else { result.err == "reversed_bounds" };
+{
+    if low > high { Inspection.err("reversed_bounds") }
+    else { Inspection.ok(reading >= low && reading <= high) }
+}

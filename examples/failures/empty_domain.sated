@@ -1,0 +1,7 @@
+// No u8 value can satisfy this entry condition.
+fn impossible(value: u8) -> u8
+    requires value < 0;
+    ensures result == value;
+{
+    value
+}

@@ -1,0 +1,21 @@
+import "report.sated" as report;
+import "validation.sated" as validation;
+
+record Summary(rows: u16, total: u16)
+variant Update(ok: Summary, err: validation.RowError)
+
+fn empty() -> Summary { Summary(0u16, 0u16) }
+
+fn add_row(state: Summary, line: text, row: u16) -> Update {
+    let parsed = report.read_row(line, row);
+    if parsed.is_err { Update.err(parsed.err) }
+    else {
+        if parsed.ok.count > 65535u16 - state.total {
+            Update.err(validation.RowError(row, "total", "total_overflow"))
+        } else {
+            Update.ok(Summary(row, state.total + parsed.ok.count))
+        }
+    }
+}
+
+stream attendance from empty using add_row;

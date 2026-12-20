@@ -1,0 +1,17 @@
+import "parser.sated" as parser;
+import "validation.sated" as validation;
+
+fn read_row(line: text, row: u16) -> validation.ReadRow {
+    validation.validate(parser.split_row(line), row)
+}
+
+fn count_or_zero(line: text, row: u16) -> u16 {
+    let result_row = read_row(line, row);
+    if result_row.is_ok { result_row.ok.count } else { 0u16 }
+}
+
+fn scalar_length(value: text) -> u16 { value.length }
+fn byte_length(value: text) -> u16 { value.byte_length }
+
+fn sample_count() -> u16 { count_or_zero("José,260", 7u16) }
+fn expected_count() -> u16 { 260u16 }

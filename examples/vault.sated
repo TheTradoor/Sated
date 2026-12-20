@@ -1,0 +1,7 @@
+// Keep this example small enough to check every balance and withdrawal.
+fn withdraw(balance: u8, amount: u8) -> u8
+    requires amount > 0 && amount <= balance;
+    ensures result + amount == balance;
+{
+    balance - amount
+}

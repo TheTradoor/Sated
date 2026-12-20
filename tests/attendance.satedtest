@@ -1,0 +1,5 @@
+{"source":"../examples/attendance_file.sated","stream":"attendance"}
+{"name":"empty input","input":"","expect":{"rows":0,"total":0}}
+{"name":"three attendance rows","input":"José,260\nAyu,180\nBima,200\n","expect":{"rows":3,"total":640}}
+{"name":"invalid count on row two","input":"José,260\nAyu,65536\n","error":{"row":2,"field":"count","code":"invalid_u16"}}
+{"name":"total overflows on row two","input":"A,65535\nB,1\n","error":{"row":2,"field":"total","code":"total_overflow"}}

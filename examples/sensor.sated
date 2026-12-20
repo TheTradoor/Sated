@@ -1,0 +1,13 @@
+// Round down to the nearest multiple of four. Every byte is admitted.
+fn bucket(reading: u8) -> u8
+    ensures result <= reading;
+    ensures result % 4 == 0;
+    ensures reading - result < 4;
+{
+    (reading / 4) * 4
+}
+
+// Same rule using the remainder. Compare the two across all 256 readings.
+fn bucket_by_remainder(reading: u8) -> u8 {
+    reading - (reading % 4)
+}
