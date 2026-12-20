@@ -27,50 +27,50 @@ bash tools/test_sbpf.sh /tmp/rootbit /tmp/lean-rattle "$SATED_PLATFORM_TOOLS" /t
 
 The 140,000-case release replay produced the following mean CU. A second run uses the upstream development seeds. Both runs include 10,000 distinct successful inputs per operation. The machine-readable report contains paired wins, ties and losses, P95 and maximum for each operation on both corpora.
 
-| Operation | Sated at `bf3043f` | Sated now | Rootbit v2.3 |
+| Operation | Sated at `f7bc35d` | Sated now | Rootbit v2.3 |
 |---|---:|---:|---:|
-| Wallet allowance | 126.341 | 122.802 | 112.261 |
-| Receipt claim | 213.577 | 212.577 | 234.116 |
-| Input-fee swap | 391.446 | 386.890 | 416.309 |
-| Output-fee swap | 397.643 | 393.213 | 418.701 |
-| Add liquidity | 411.307 | 409.307 | 471.224 |
-| Remove liquidity | 223.907 | 221.907 | 251.851 |
-| Pump purchase | 373.524 | 372.524 | 465.592 |
-| Fee schedule | 686.024 | 540.535 | 471.424 |
-| Vesting | 121.650 | 118.938 | 67.770 |
+| Wallet allowance | 122.802 | 103.653 | 112.261 |
+| Receipt claim | 212.577 | 212.577 | 234.116 |
+| Input-fee swap | 386.890 | 319.912 | 416.309 |
+| Output-fee swap | 393.213 | 323.535 | 418.701 |
+| Add liquidity | 409.307 | 400.673 | 471.224 |
+| Remove liquidity | 221.907 | 222.907 | 251.851 |
+| Pump purchase | 372.524 | 374.524 | 465.592 |
+| Fee schedule | 540.535 | 382.581 | 471.424 |
+| Vesting | 118.938 | 87.903 | 67.770 |
 | Vault coverage | 54.000 | 54.000 | 68.000 |
-| Rent transition | 90.473 | 88.275 | 73.749 |
-| Compute budget | 103.430 | 102.430 | 95.343 |
-| Leader priority | 135.000 | 134.000 | 120.500 |
-| Block admission | 89.555 | 89.555 | 71.858 |
+| Rent transition | 88.275 | 91.292 | 73.749 |
+| Compute budget | 102.430 | 107.684 | 95.343 |
+| Leader priority | 134.000 | 136.000 | 120.500 |
+| Block admission | 89.555 | 93.555 | 71.858 |
 
-| All 140,000 release inputs | Sated at `bf3043f` | Sated now | Rootbit v2.3 |
+| All 140,000 release inputs | Sated at `f7bc35d` | Sated now | Rootbit v2.3 |
 |---|---:|---:|---:|
-| Mean CU | 244.134 | 231.925 | 238.478 |
-| P95 CU | 442 | 443 | 488 |
-| Max CU | 2,967 | 2,603 | 2,334 |
-| ELF bytes | 11,656 | 12,064 | 10,216 |
+| Mean CU | 231.925 | 207.914 | 238.478 |
+| P95 CU | 443 | 426 | 488 |
+| Max CU | 2,603 | 1,791 | 2,334 |
+| ELF bytes | 12,064 | 13,304 | 10,216 |
 
-The development replay averaged 231.928 CU for Sated and 238.360 for Rootbit. On release Sated used fewer CU on 62,835 inputs, tied on 3,903 and used more on 73,262. Twelve operation means fell and two held steady. The ELF grew by 408 bytes and the overall Sated P95 rose by one CU. Vault coverage used exactly 54 CU on all 20,000 release and development inputs. The measured Sated ELF SHA-256 is `b4e773f126aa08b2ac7aad80854db4328b83d7668537e520672ec46216b9aaa6`.
+The development replay averaged 207.967 CU for Sated and 238.360 for Rootbit. On release Sated used fewer CU on 85,922 inputs, tied on 647 and used more on 53,431. Vault coverage used 54 CU on all 20,000 release and development inputs. The ELF grew by 1,240 bytes. Its SHA-256 is `626aa9870f601563047676136928940366c1614e6aa3bd8919fdc51a816bb42c`.
 
 ## Fee schedule and the fixed-point power loop
 
-| Release mode | Inputs | Sated at `bf3043f` mean CU | Sated now | Rootbit v2.3 |
+| Release mode | Inputs | Sated at `f7bc35d` mean CU | Sated now | Rootbit v2.3 |
 |---|---:|---:|---:|---:|
-| Fixed | 3,277 | 186.54 | 181.80 | 179.11 |
-| Linear | 3,326 | 305.30 | 302.56 | 213.70 |
-| Exponential | 3,397 | 1,540.63 | 1,119.60 | 1,005.76 |
+| Fixed | 3,277 | 181.80 | 149.30 | 179.11 |
+| Linear | 3,326 | 302.56 | 175.69 | 213.70 |
+| Exponential | 3,397 | 1,119.60 | 810.20 | 1,005.76 |
 
-The profiler traces up to 50 evenly spaced inputs per mode and effective exponent bit length. The same 851 release inputs were traced on both builds. At exponent zero the mean fell from 683.10 to 247.90 CU. At eight bits it fell from 1,855.30 to 1,587.84, and at sixteen bits from 2,255.76 to 1,557.06. These are sample means. The table above uses all 10,000 cases.
+Tracing the same 851 release inputs exposed two costs. In the eight-bit exponent sample, word-pair division averaged 558 instructions per schedule and the wide product helper another 335. In the linear sample, the compiler runtime spent 86 instructions checking products. With the new lowering, the eight-bit sample fell from 1,587.84 to 1,095.60 CU and the linear sample from 306.80 to 176.50. The table uses every release case.
 
-The native and sBPF backends can now stop a bounded fold when a side-effect-free, index-independent guard selects the unchanged accumulator. Both charge the entire remaining iteration budget before exiting. For an unbiased word product divided by a known nonzero scale, sBPF also recognizes a zero factor or a factor equal to the scale. These cases have exact results. Other factors still use the checked wide multiplication and division.
+For a known nonzero scale, the sBPF backend removes its power-of-two factor before dividing. When the odd part fits in 32 bits, one remaining digit suffices. At 33–42 bits, two digits of at most 21 bits keep each partial dividend within a word. Wider odd divisors use the general division path. The original high-word test still rejects division by zero and narrowing overflow. Dynamic checked word multiplication compares one factor with the largest safe multiplier before computing the product.
 
-Across all fee schedules, the release mean fell from 686.024 to 540.535 CU and P95 from 2,142 to 1,665. Development averaged 540.335 versus Rootbit’s 469.481. On the upstream opcode-8 holdout (`compare/full.py --holdout`, another 10,000 inputs), the means were 549.832 and 477.747. Rootbit still uses fewer CU for this operation on all three sets. CI requires a fee-schedule mean at most 600 CU on both primary corpora, and an overall mean below Rootbit on each.
+Fee schedules averaged 382.581 versus 471.424 CU on release and 383.042 versus 469.481 on development. On the pinned generator’s opcode-8 holdout (`compare/full.py --holdout`, another 10,000 cases), the means were 389.329 and 477.747. CI requires the Sated opcode-8 mean and overall 14-operation mean to beat the matched Rootbit values on each primary corpus.
 
 The CI artifact includes `schedule-profile.json`. After the replay, use these commands to compare the same trace strata with the preceding build.
 
 ```sh
-git worktree add --detach /tmp/sated-pre-fee bf3043f2ce565f6d30336ce422d10b538cfcab20
+git worktree add --detach /tmp/sated-pre-fee f7bc35dfde4827494fbefa9505e4503918e76350
 (cd /tmp/sated-pre-fee && python -m sated build examples/solana/finance.sated dispatch --target sbpf -o /tmp/pre-fee.so)
 python tools/profile_schedule.py /tmp/sated-results --checkout /tmp/sated-pre-fee --elf /tmp/pre-fee.so
 python tools/profile_schedule.py /tmp/sated-results
@@ -80,18 +80,18 @@ python tools/profile_schedule.py /tmp/sated-results
 
 A deposit computes up to two floor quotes and two ceiling debits. The upstream generator alternates application-shaped and full-width draws. Odd case IDs select the 5,000 full-width inputs in each corpus. The table uses the nearest-rank P95 and pairs both dispatchers by case ID.
 
-| Opcode-5 corpus | P95 at `bf3043f` | Sated P95 | Rootbit P95 | Sated mean | Rootbit mean | Sated / Rootbit max | Sated wins / ties / losses |
+| Opcode-5 corpus | P95 at `f7bc35d` | Sated P95 | Rootbit P95 | Sated mean | Rootbit mean | Sated / Rootbit max | Sated wins / ties / losses |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Release, 5,000 full-width | 466 | 464 | 493 | 447.472 | 466.330 | 471 / 515 | 5,000 / 0 / 0 |
-| Development, 5,000 full-width | 466 | 464 | 493 | 447.468 | 466.432 | 471 / 515 | 4,999 / 1 / 0 |
-| Release, all 10,000 | 462 | 460 | 501 | 409.307 | 471.224 | 471 / 515 | 10,000 / 0 / 0 |
-| Development, all 10,000 | 462 | 460 | 500 | 409.496 | 471.493 | 471 / 515 | 9,999 / 1 / 0 |
+| Release, 5,000 full-width | 464 | 455 | 493 | 438.472 | 466.330 | 462 / 515 | 5,000 / 0 / 0 |
+| Development, 5,000 full-width | 464 | 455 | 493 | 438.468 | 466.432 | 462 / 515 | 5,000 / 0 / 0 |
+| Release, all 10,000 | 460 | 451 | 501 | 400.673 | 471.224 | 462 / 515 | 10,000 / 0 / 0 |
+| Development, all 10,000 | 460 | 451 | 500 | 400.851 | 471.493 | 462 / 515 | 10,000 / 0 / 0 |
 
 For a dividend with high word smaller than the divisor, the quotient fits in one word. The compiler uses native word division when the next dividend digit fits. For larger operands it estimates each base-2³² quotient digit using the upper half of the divisor. A word multiply and a shift give the two sides of the correction check. When the estimate is too high, one word division computes the exact correction. This removes the normalization and leading-zero lookup on the full-width path. Zero divisors and narrowing overflow still reject before any output is written.
 
-CI checks that full-width P95 stays at or below 466 CU on both pinned corpora. Its artifacts include `report.json`, the sampled mixed trace in `liquidity-profile.json`, and the full release cohort trace in `liquidity-full-width-profile.json`. Run `python tools/profile_liquidity.py /tmp/sated-results --full-width` to reproduce that trace.
+CI checks that full-width P95 stays at or below 464 CU on both pinned corpora. Its artifacts include `report.json`, the sampled mixed trace in `liquidity-profile.json`, and the full release cohort trace in `liquidity-full-width-profile.json`. Run `python tools/profile_liquidity.py /tmp/sated-results --full-width` to reproduce that trace.
 
-Each dispatcher also runs 1,886 transactions covering fee-schedule boundaries, independent oracle inputs, rejection and rollback, exact vault boundaries, read-only accounts, account count, word-by-word owner mismatch and malformed lengths. The wide-arithmetic runner checks 9,000 transactions against Rust checked arithmetic. Twenty targeted floor and ceiling cases check narrowing, carries, zero divisors and rollback. Another 4,755 transactions exercise division by zero, divisor widths, quotient-digit estimates near exact multiples, and quotients that cross the 64-bit boundary. These measurements cover this ABI and these programs in LiteSVM. They do not constitute a formal equivalence proof or a mainnet deployment.
+Each dispatcher also runs 1,886 transactions covering fee-schedule boundaries, independent oracle inputs, rejection and rollback, exact vault boundaries, read-only accounts, account count, word-by-word owner mismatch and malformed lengths. The wide-arithmetic runner checks 9,000 transactions against Rust checked arithmetic. Twenty targeted floor and ceiling cases check narrowing, carries, zero divisors and rollback. Another 4,755 transactions exercise division by zero, divisor widths, quotient-digit estimates near exact multiples, and quotients that cross the 64-bit boundary. A further 3,740 VM transactions check 13 compile-time scales and word multiplication against Rust arithmetic, including zero, powers of two, limb boundaries, overflow and rollback. These measurements cover this ABI and these programs in LiteSVM. They do not constitute a formal equivalence proof or a mainnet deployment.
 
 [Rootbit challenge and acceptance rules](https://github.com/SrMessiSOL/rootbit/blob/d628b6d3c8772499547fdf7df4c02d4a55c21a1f/CHALLENGE.md) · [Pinned release results](https://github.com/SrMessiSOL/rootbit/blob/d628b6d3c8772499547fdf7df4c02d4a55c21a1f/compare/REPORT.md) · [Platform-tools v1.57](https://github.com/anza-xyz/platform-tools/releases/tag/v1.57)
 
