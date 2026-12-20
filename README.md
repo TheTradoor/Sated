@@ -2,7 +2,7 @@
 
 **Specification, Analysis, Testing, Execution, and Diagnostics**
 
-Language preview candidate · 0.1.0-alpha.12
+Language preview candidate · 0.1.0-alpha.13
 
 In English, *sated* means fully satisfied. In Sated, a function contract describes what a successful call must satisfy.
 
@@ -38,6 +38,18 @@ sated run examples/shipping.sated after_shipment 120 35
 ```
 
 The first command checks the translated contract for every typed input and confirms that at least one input is admitted. The second prints `85`. To inspect and replay the proof, add `--emit-lean > Shipping.lean` to the first command and run `lean -t 0 Shipping.lean`. The [language reference](docs/language.md#proving-a-scalar-contract) lists supported expressions and explains an inconclusive result.
+
+## Prove a call to another function
+
+In [booking.sated](examples/booking.sated), `cancel` calls `return_seat` only when a booking exists. Returning a seat needs an open-seat count below 255. From the repo root, run:
+
+```sh
+sated prove examples/booking.sated cancel --witness 254 true
+sated verify examples/booking.sated cancel
+sated prove examples/failures/unguarded_cancel.sated cancel --witness 255 true
+```
+
+The first command proves the contract over all 512 typed inputs. The second counts 511 admitted and one excluded. With 255 open seats and no booking, cancellation leaves the count at 255 and never calls the helper. The last command deliberately drops the caller's guard. It exits 1 and identifies the failed precondition in `return_seat`. With a passing witness, that broken caller still cannot earn a proof.
 
 ## Try it on a real rule
 
@@ -76,7 +88,7 @@ The starter includes `src/main.sated`, `tests/main.satedtest`, and a README that
 
 ## Run Sated from any project folder
 
-The source ZIP includes `sated.pyz`, a single-file CLI. The local release gate also writes this file separately as `Sated-0.1.0-alpha.12.pyz`. Keep the file anywhere and pass it to Python 3.12 or 3.13. The interpreter and verifier need only Python’s standard library. A native build also needs a C99 compiler named `cc`.
+The source ZIP includes `sated.pyz`, a single-file CLI. The local release gate also writes this file separately as `Sated-0.1.0-alpha.13.pyz`. Keep the file anywhere and pass it to Python 3.12 or 3.13. The interpreter and verifier need only Python’s standard library. A native build also needs a C99 compiler named `cc`.
 
 From the extracted ZIP, try the included workday calculator:
 
