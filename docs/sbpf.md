@@ -27,53 +27,53 @@ bash tools/test_sbpf.sh /tmp/rootbit /tmp/lean-rattle "$SATED_PLATFORM_TOOLS" /t
 
 The 140,000-case release replay produced the following mean CU. A second run uses the upstream development seeds. Both runs include 10,000 distinct successful inputs per operation. The machine-readable report contains paired wins, ties and losses, P95 and maximum for each operation on both corpora.
 
-| Operation | Sated before | Sated now | Rootbit v2.3 |
+| Operation | Sated at `06372eb` | Sated now | Rootbit v2.3 |
 |---|---:|---:|---:|
-| Wallet allowance | 262.341 | 138.841 | 112.261 |
-| Receipt claim | 971.054 | 319.635 | 234.116 |
-| Input-fee swap | 1,211.919 | 507.849 | 416.309 |
-| Output-fee swap | 1,217.618 | 515.482 | 418.701 |
-| Add liquidity | 2,095.737 | 656.505 | 471.224 |
-| Remove liquidity | 1,093.226 | 344.922 | 251.851 |
-| Pump purchase | 994.418 | 497.089 | 465.592 |
-| Fee schedule | 2,104.760 | 901.689 | 471.424 |
-| Vesting | 124.789 | 121.225 | 67.770 |
+| Wallet allowance | 138.841 | 125.841 | 112.261 |
+| Receipt claim | 319.635 | 231.089 | 234.116 |
+| Input-fee swap | 507.849 | 395.018 | 416.309 |
+| Output-fee swap | 515.482 | 400.939 | 418.701 |
+| Add liquidity | 656.505 | 444.044 | 471.224 |
+| Remove liquidity | 344.922 | 237.012 | 251.851 |
+| Pump purchase | 497.089 | 405.518 | 465.592 |
+| Fee schedule | 901.689 | 748.972 | 471.424 |
+| Vesting | 121.225 | 121.650 | 67.770 |
 | Vault coverage | 54.000 | 54.000 | 68.000 |
-| Rent transition | 88.495 | 92.507 | 73.749 |
-| Compute budget | 104.684 | 105.932 | 95.343 |
-| Leader priority | 134.000 | 134.000 | 120.500 |
-| Block admission | 85.555 | 93.555 | 71.858 |
+| Rent transition | 92.507 | 90.473 | 73.749 |
+| Compute budget | 105.932 | 103.430 | 95.343 |
+| Leader priority | 134.000 | 135.000 | 120.500 |
+| Block admission | 93.555 | 89.555 | 71.858 |
 
-| Across all 140,000 release cases | Sated before | Sated now | Rootbit v2.3 |
+| All 140,000 release inputs | Sated at `06372eb` | Sated now | Rootbit v2.3 |
 |---|---:|---:|---:|
-| Mean CU | 753.043 | 320.231 | 238.478 |
-| P95 CU | 2,293 | 699 | 488 |
-| Max CU | 12,091 | 4,325 | 2,334 |
-| ELF bytes | 15,672 | 12,256 | 10,216 |
+| Mean CU | 320.231 | 255.896 | 238.478 |
+| P95 CU | 699 | 477 | 488 |
+| Max CU | 4,325 | 3,392 | 2,334 |
+| ELF bytes | 12,256 | 12,072 | 10,216 |
 
-Sated beats Rootbit on all 10,000 vault inputs and trails on the other 130,000 release inputs. Vault costs exactly 54 CU for Sated and 68 for Rootbit on every input in both corpora. Three operations cost more than the prior Sated build on the release corpus. Rent transition adds 4.012 CU on average, compute budget adds 1.247 and block admission adds 8.000. The new ELF digest is `821f673505cea6a124823ac2852dc474f60c85a5154ecd09bf07704b564cc6a1`.
+Sated used fewer CU than Rootbit on 51,064 release inputs, tied on 1,329, and used more on 87,607. Vault stayed at 54 CU on every input in both corpora, against Rootbit's 68 CU. Two operations cost slightly more than the previous Sated build on the release corpus. Vesting rose by 0.425 CU on average and leader priority by 1 CU. The measured Sated ELF SHA-256 is `80d3513e8c8fec171f2a477e99f97352f6d557da6839ae6093fc75db6f00ceea`.
 
 ## Where add_liquidity spent its time
 
-A deposit computes up to two floor ratios to choose the minted shares and two ceiling ratios to charge each asset. We traced every 101st opcode-5 case on the release corpus, starting at case 0. The same 100 inputs used 210,864 CU on commit `6dd8765`. The 396 calls to the compiler runtime's wide division consumed 177,332 CU including callees (84.1%). The register trace accounts for every metered instruction. Stripping the trace build reproduces the measured ELF byte for byte.
+A deposit computes up to two floor quotes and two ceiling debits. On the previous build, tracing every 101st release deposit starting at case zero accounted for 65,481 CU across 100 transactions. Wide division took 32,759 instructions and the compiler runtime's multiply took 16,929. The same transactions now use 44,148 CU. Division takes 17,957 instructions across the same 392 word-pair calls. The new word multiply takes 10,692 instructions.
 
-The sBPF backend now uses a native word divide when the dividend and divisor fit a word. For a wider dividend and a word divisor it computes the upper quotient and remainder, then divides the remaining word pair in base 2³². Larger divisors keep the existing full-width implementation. The same sample now uses 65,481 CU in total. Of those, 32,759 instructions ran inside the word-pair helper. Single-word division and inlined checks are counted in the caller.
+The compiler recognizes a word product, optional word bias, word divisor, and checked narrowing cast. The product plus bias always fits `u128`. The numerator's high word must be smaller than the divisor for the quotient to fit `u64`. When the high word fits 32 bits and the divisor fits 48 bits, division can bring down 32, 16, and 16 bits with native word operations. Larger word divisors use normalized quotient digits with a bounded correction. The two-wide-operand path and the Sated source contract remain available.
 
-| Add liquidity | Old mean CU | New mean CU | Old → new P95 | Old → new max |
-|---|---:|---:|---:|---:|
-| Release seeds | 2,095.737 | 656.505 | 2,643 → 720 | 3,065 → 766 |
-| Development seeds | 2,098.476 | 657.215 | 2,641 → 720 | 3,059 → 768 |
+| Matched opcode-5 inputs | Previous Sated mean CU | Sated mean CU | Rootbit mean CU | Sated / Rootbit P95 | Sated / Rootbit max | Sated wins / ties / losses |
+|---|---:|---:|---:|---:|---:|---:|
+| Release, 10,000 | 656.505 | 444.044 | 471.224 | 552 / 501 | 581 / 515 | 5,000 / 0 / 5,000 |
+| Development, 10,000 | 657.215 | 444.502 | 471.493 | 553 / 500 | 585 / 515 | 5,000 / 0 / 5,000 |
 
-Every one of the 20,000 paired liquidity cases improved. CI saves the new profile in `liquidity-profile.json`. To trace the previous build as well, run the following commands after the replay above. Use an empty path for the additional checkout.
+Every one of these 20,000 deposits improved over the previous Sated build. On the release corpus Sated won all 5,000 application-shaped draws (384.513 vs 476.118 CU on average). Rootbit won all 5,000 full-width draws (466.330 vs 503.575 CU). An additional local run of the pinned generator using development seed base 970000 produced 443.967 vs 471.023 CU across another 10,000 deposits. The CI artifacts include the paired release and development measurements and `liquidity-profile.json`. To trace the previous build as well, run the following commands after the replay above. Use an empty path for the additional checkout.
 
 ```sh
-git worktree add --detach /tmp/sated-before 6dd8765b690c4f3315c73b1619f8d4962b1ebb81
+git worktree add --detach /tmp/sated-before 06372eb2ef7ca60c5a7755bfa5998e9747989a2b
 (cd /tmp/sated-before && python -m sated build examples/solana/finance.sated dispatch --target sbpf -o /tmp/before.so)
 python tools/profile_liquidity.py /tmp/sated-results --checkout /tmp/sated-before --elf /tmp/before.so
 python tools/profile_liquidity.py /tmp/sated-results
 ```
 
-Each dispatcher also runs 1,852 transactions covering independent oracle inputs, rejection and rollback, exact vault boundaries, read-only accounts, account count, word-by-word owner mismatch and malformed lengths. The wide-arithmetic runner checks 9,000 transactions against Rust checked arithmetic. Another 3,120 transactions exercise division by zero, normalization distances, quotient-digit correction, and quotients that cross the 64-bit boundary. These measurements cover this ABI and these programs in LiteSVM. They do not constitute a formal equivalence proof or a mainnet deployment.
+Each dispatcher also runs 1,852 transactions covering independent oracle inputs, rejection and rollback, exact vault boundaries, read-only accounts, account count, word-by-word owner mismatch and malformed lengths. The wide-arithmetic runner checks 9,000 transactions against Rust checked arithmetic. Twenty targeted floor and ceiling cases check narrowing, carries, zero divisors and rollback. Another 4,680 transactions exercise division by zero, normalization distances, quotient-digit correction, and quotients that cross the 64-bit boundary. These measurements cover this ABI and these programs in LiteSVM. They do not constitute a formal equivalence proof or a mainnet deployment.
 
 [Rootbit challenge and acceptance rules](https://github.com/SrMessiSOL/rootbit/blob/d628b6d3c8772499547fdf7df4c02d4a55c21a1f/CHALLENGE.md) · [Pinned release results](https://github.com/SrMessiSOL/rootbit/blob/d628b6d3c8772499547fdf7df4c02d4a55c21a1f/compare/REPORT.md) · [Platform-tools v1.57](https://github.com/anza-xyz/platform-tools/releases/tag/v1.57)
 
