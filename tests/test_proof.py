@@ -89,7 +89,8 @@ fn call(n:u8)->u8 {positive(n)}
 """)
         self.assertIn("witness is excluded", self.command("prove", path, "positive", code=3))
         self.assertIn("PROVED", self.command("prove", path, "positive", "--witness", "1"))
-        for fn in ("impossible", "square", "length", "call"):
+        self.assertIn("precondition failed in positive", self.command("prove", path, "call", code=1))
+        for fn in ("impossible", "square", "length"):
             self.assertIn("INCONCLUSIVE", self.command("prove", path, fn, code=3))
         self.assertIn("--witness expects", self.command("prove", path, "positive", "--witness", code=2))
         self.assertIn("expected a decimal", self.command("prove", path, "positive", "--witness", "256", code=2))
@@ -112,7 +113,7 @@ fn step(x:u8,y:u8,active:bool)->u8
 { if active { x - y } else { x + y } }
 """)
         fn = functions["step"]
-        definition = lean_source(fn, (0, 0, False)).split("theorem admitted", 1)[0]
+        definition = lean_source(functions, fn, (0, 0, False)).split("theorem admitted", 1)[0]
         declarations = [definition]
         outcomes = set()
         for x in (0, 1, 254, 255):
@@ -139,3 +140,94 @@ fn step(x:u8,y:u8,active:bool)->u8
         result = subprocess.run(["lean", "-t", "0", "-DwarningAsError=true", str(source)],
                                 cwd=self.work, capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_booking_call_and_independent_replay(self):
+        path = ROOT / "examples/booking.sated"
+        args = ("prove", path, "cancel", "--witness", "254", "true")
+        self.assertIn("512 typed inputs", self.command(*args))
+        self.assertIn("511 admitted, 1 excluded", self.command("verify", path, "cancel"))
+        self.assertEqual(self.command("run", path, "cancel", "254", "true"), "255\n")
+        self.assertEqual(self.command("run", path, "cancel", "255", "false"), "255\n")
+        self.assertIn("witness is excluded", self.command("prove", path, "cancel", "--witness",
+                                                          "255", "true", code=3))
+        proof = self.command(*args, "--emit-lean")
+        self.assertIn("-- Sated function return_seat", proof)
+        file = self.work / "Booking.lean"
+        file.write_text(proof, encoding="utf-8")
+        replay = subprocess.run(["lean", "-t", "0", "-DwarningAsError=true", file.name],
+                                cwd=self.work, capture_output=True, text=True, timeout=30)
+        self.assertEqual(replay.returncode, 0, replay.stderr + replay.stdout)
+        self.assertIn("'SatedProof.all_inputs'", replay.stdout)
+
+    def test_caller_must_establish_callee_requires(self):
+        path = ROOT / "examples/failures/unguarded_cancel.sated"
+        self.assertIn("INCONCLUSIVE", self.command("prove", path, "cancel", code=3))
+        msg = self.command("prove", path, "cancel", "--witness", "255", "true", code=1)
+        self.assertIn("COUNTEREXAMPLE cancel(255, true)", msg)
+        self.assertIn("precondition failed in return_seat", msg)
+        self.assertIn("precondition failed in return_seat", self.command("verify", path, "cancel", code=1))
+        self.assertIn("precondition failed in return_seat",
+                      self.command("run", path, "cancel", "255", "true", code=1))
+        binary = self.work / "cancel"
+        self.command("build", path, "cancel", "-o", binary)
+        bad = subprocess.run([binary, "255", "true"], capture_output=True, text=True)
+        self.assertEqual(bad.returncode, 1)
+        self.assertIn("precondition failed in return_seat", bad.stderr)
+
+    def test_nested_imports_reuse_helpers_and_isolate_scopes(self):
+        (self.work / "inner.sated").write_text("""
+fn same(x:u8)->u8 requires x < 255; ensures result == x + 1; { x + 1 }
+fn flag(x:u8)->bool {x < 255}
+fn choose(b:bool,x:u8)->u8 requires !b || x < 255; { if b {same(x)} else {x} }
+""")
+        (self.work / "middle.sated").write_text("""
+import "inner.sated" as inner;
+fn same(x:u8)->u8 { inner.choose(inner.flag(x), x) }
+""")
+        path = self.example("""
+import "middle.sated" as mid;
+fn start(x:u8)->u8 ensures if x < 254 {result == x + 2} else {result == 255};
+{ let a = mid.same(x); mid.same(a) }
+""")
+        proof = self.command("prove", path, "start", "--emit-lean")
+        self.assertEqual(proof.count("-- Sated function same\n"), 2)
+        self.assertEqual(proof.count("-- Sated function choose\n"), 1)
+        self.assertEqual(self.command("run", path, "start", "254"), "255\n")
+
+    def test_faults_in_arguments_callee_body_and_contracts(self):
+        path = self.example("""
+fn ignore(x:u8)->u8 {0}
+fn true_if_room(x:u8)->bool requires x < 255; {true}
+fn lie(x:u8)->u8 ensures result == x; {if x == 255 {0} else {x}}
+fn unsafe_pre(x:u8)->u8 requires x + 1 > x; {x}
+fn unsafe_body(x:u8)->u8 {let bad = x + 1; x}
+fn eager(x:u8)->u8 {ignore(x + 1)}
+fn trusting(x:u8)->u8 {let discarded = lie(x); x}
+fn pre(x:u8)->u8 {unsafe_pre(x)}
+fn body(x:u8)->u8 {unsafe_body(x)}
+fn short_or(x:u8)->bool ensures result; { x == 255 || true_if_room(x) }
+fn short_and(x:u8)->bool ensures result == (x < 255); {x < 255 && true_if_room(x)}
+""")
+        for fn in ("eager", "trusting", "pre", "body"):
+            with self.subTest(fn=fn):
+                self.assertIn("INCONCLUSIVE", self.command("prove", path, fn, code=3))
+                self.assertIn("COUNTEREXAMPLE", self.command("prove", path, fn, "--witness", "255", code=1))
+        for fn in ("short_or", "short_and"):
+            self.assertIn("PROVED", self.command("prove", path, fn, "--witness", "255"))
+
+    def test_transitive_call_budget_counts_only_executed_paths(self):
+        # Fifteen calls at each place value make 16, 256 and 4096 entries including the root.
+        source = "fn one()->u8 {0}\n"
+        helpers = ["one"]
+        for name in ("sixteen", "block", "exact"):
+            calls = [f"{helper}()" for helper in helpers for _ in range(15)]
+            locals_ = "".join(f"let n{i} = {call};" for i, call in enumerate(calls[:-1]))
+            source += f"fn {name}()->u8 {{{locals_}{calls[-1]}}}\n"
+            helpers.append(name)
+        source += "fn too_many(take:bool)->u8 {if take {exact()} else {0}}\n"
+        source += "fn guarded(take:bool)->u8 requires !take; {if take {exact()} else {0}}"
+        path = self.example(source)
+        self.assertIn("PROVED exact", self.command("prove", path, "exact"))
+        self.assertIn("PROVED guarded", self.command("prove", path, "guarded"))
+        self.assertIn("INCONCLUSIVE", self.command("prove", path, "too_many", code=3))
+        self.assertIn("budget exhausted", self.command("run", path, "too_many", "true", code=3))

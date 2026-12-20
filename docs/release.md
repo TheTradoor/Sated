@@ -25,7 +25,9 @@ Run `python3 tools/release.py --output-dir dist` at the root of the kit on Linux
 
 13. **New-project quickstart.** Copy the tested CLI from the extracted candidate ZIP into a clean directory outside the checkout. Create a project in a path containing spaces. With `cc` absent, creation succeeds, `double 21` returns 42, and the test command explains the compiler requirement. With `cc` present, all three cases pass. Change one expectation to 43, check the diagnostics from both backends, and rerun initialization after editing all three starter files. It must exit 2 with every edit intact. Restore 42 and run the suite again. The receipt records these checks under `project_init`.
 
-The candidate is built in temporary storage. Test or compiler failures before promotion leave existing outputs alone. A receipt records the version, ZIP digest, tested Python/compiler/platform, unit-test count, skipped count, and results of the example commands. Match the receipt's SHA-256 digest with `sha256sum Sated-0.1.0-alpha.12.zip` on Linux. The digest identifies the exact archive bytes.
+14. **Scalar proofs from the portable CLI.** Prove the shipping and booking contracts from the extracted kit. Drop the booking guard and check that the caller fails at the helper's precondition for `255 true`.
+
+The candidate is built in temporary storage. Test or compiler failures before promotion leave existing outputs alone. A receipt records the version, ZIP digest, tested Python/compiler/platform, unit-test count, skipped count, and results of the example commands. Match the receipt's SHA-256 digest with `sha256sum Sated-0.1.0-alpha.13.zip` on Linux. The digest identifies the exact archive bytes.
 
 The ZIP has deterministic contents for the same packaged files and packaging runtime. The receipt describes a particular environment and can change between checks. It is unsigned. Test results establish behavior for the checks listed. A compiler bug elsewhere, an incomplete specification, and platform-specific behavior remain possible.
 

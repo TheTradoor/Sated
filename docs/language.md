@@ -1,4 +1,4 @@
-# Language reference · 0.1.0-alpha.12
+# Language reference · 0.1.0-alpha.13
 
 ## Files, names and grammar
 
@@ -127,9 +127,11 @@ CLI integer inputs use unsuffixed decimal spelling and lowercase `true` or `fals
 
 ## Proving a scalar contract
 
-`sated prove FILE ENTRY [--witness VALUE ...] [--emit-lean]` checks one function with Lean 4.19.0. It handles `u8`, `u16` and `bool`, literals, parameters, eager local bindings, checked integer conversions, addition, subtraction, comparisons, boolean operators, and `if`. Select a directly imported function by its qualified entry name. Function calls inside the selected body, folds, multiplication, division, remainder, text, lists, records, and variants currently give exit 3.
+`sated prove FILE ENTRY [--witness VALUE ...] [--emit-lean]` checks one function with Lean 4.19.0. It handles `u8`, `u16` and `bool`, literals, parameters, eager local bindings, checked integer conversions, addition, subtraction, comparisons, boolean operators, and `if`. Select a directly imported function by its qualified entry name. Calls in a body or local binding can target scalar functions in the same module or its imports, including nested calls. Folds, multiplication, division, remainder, text, lists, records, and variants currently give exit 3.
 
 A `PROVED` result means the generated Lean theorem holds for every input of the declared types. Preconditions can exclude an input. Every precondition that actually runs must be safe, including on excluded inputs. On an admitted input, every evaluated operation must be safe and all postconditions must hold. An empty postcondition list leaves a runtime-safety claim. Branches and boolean operators follow Sated’s short-circuit rules. The compiler and the source-to-Lean translation are outside the theorem.
+
+An entry precondition can exclude a tuple. Once an entry is admitted, each executed call must evaluate its arguments safely, meet every callee precondition, execute the callee body safely and satisfy its postconditions. A call in an untaken branch or a skipped boolean operand consumes no budget. The generated proof checks the total against the same 4,096 function-entry budget as the interpreter. A shared helper appears once in the Lean file. The caller's proof unfolds that definition at its call sites, so an incorrect guarantee in a helper cannot justify a caller.
 
 The default witness uses zero and false for each parameter. If it is excluded, supply an admitted tuple with `--witness`. Both the interpreter and a separate Lean theorem check it. An interpreter fault at that input reports a counterexample (exit 1). Unsupported syntax, an excluded witness, an unclosed proof, or the prover's 30-second timeout gives `INCONCLUSIVE` (exit 3). Malformed arguments and an unavailable or mismatched Lean installation give exit 2. `verify` still enumerates small domains and prints concrete counterexamples.
 

@@ -12,7 +12,7 @@ Suppose someone changes a threshold from `>= 80` to `> 80`. Both versions have t
 
 Upstream references: [Lean language reference](https://lean-lang.org/doc/reference/latest/), [Rattle language overview](https://github.com/anthropics/rattle/tree/main/rattle), [Rattle and AnTT project overview](https://github.com/anthropics/rattle).
 
-Sated has an original front end and execution model. No Lean or Rattle compiler, parser, proof kernel, or source files are bundled. The kit now includes a separately authored Lean specification, checked using the pinned external toolchain. The `prove` command now translates the straight-line scalar subset, including branches, to replayable Lean obligations. Calls, loops, aggregates and AnTT integration remain open.
+Sated has an original front end and execution model. No Lean or Rattle compiler, parser, proof kernel, or source files are bundled. The kit now includes a separately authored Lean specification, checked using the pinned external toolchain. The `prove` command now translates the straight-line scalar subset, including branches and acyclic calls across modules, to replayable Lean obligations. Loops, aggregates and AnTT integration remain open.
 
 ## Why these constraints?
 
@@ -36,7 +36,7 @@ Sated has an original front end and execution model. No Lean or Rattle compiler,
 | --- | --- | --- |
 | Can a programmer locate a bad boundary? | The threshold example identifies input 80. The withdrawal example identifies a specific pair and source location. | Give fresh users the same bug and measure time to reproduce and fix it. |
 | Does the guarantee mean what the programmer intended? | The enumerator checks the written contract over typed inputs. A weak contract can pass. | Extend the checked Lean model to the Sated expression tree and establish a correspondence for the evaluator. |
-| Can we connect the languages themselves? | Lean checks the byte-arithmetic and contract laws. A differential test connects the model to both production execution paths. | Extend the scalar translator to calls and test one shared contract against an independently authored AnTT specification. |
+| Can we connect the languages themselves? | Lean checks the byte-arithmetic and contract laws. A differential test connects the model to both production execution paths. | Test one shared contract against an independently authored AnTT specification. |
 | Does compiled behavior match source behavior? | Full-domain three-way comparisons cover all five byte arithmetic operators and withdrawal. Contract fixtures cover clause order, nesting, and faults. | Expand independent conformance cases. Establish a correctness theorem for a defined subset before claiming a verified compiler. |
 | Is it faster, easier, or usable in more sectors? | The preview supplies reproducible examples. It has no head-to-head benchmark or usability study. | Pin versions, define equivalent workloads, publish the inputs, and separately measure build time, execution, verification, and user outcomes. |
 | Would a chain target be useful? | There is no chain or network dependency. | First define serialization, account/state semantics, metering, and a conformance suite. Treat deployment as a separate project decision. |

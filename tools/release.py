@@ -198,6 +198,14 @@ def evaluate(extracted, workspace):
     proof = capture(cli + ["prove", shipping, "after_shipment", "--witness", "120", "35"], workspace)
     if proof.stderr or "4,294,967,296 typed inputs" not in proof.stdout:
         raise RuntimeError("portable CLI did not prove the shipping contract: " + proof.stdout + proof.stderr)
+    booking = str(extracted / "examples/booking.sated")
+    booking_proof = capture(cli + ["prove", booking, "cancel", "--witness", "254", "true"], workspace)
+    if booking_proof.stderr or "512 typed inputs" not in booking_proof.stdout:
+        raise RuntimeError("portable CLI did not prove the booking contract: " + booking_proof.stdout)
+    broken = str(extracted / "examples/failures/unguarded_cancel.sated")
+    failure = capture(cli + ["prove", broken, "cancel", "--witness", "255", "true"], workspace, expected=1)
+    if "COUNTEREXAMPLE cancel(255, true): precondition failed in return_seat" not in failure.stderr:
+        raise RuntimeError("portable CLI missed the broken booking precondition: " + failure.stderr)
     attendance = str(extracted / "examples/attendance.sated")
     for entry, arguments, expected_code, expected_text in [
             ("total_attendance", ["[200,180,260]"], 0, "640"),
@@ -263,7 +271,7 @@ def evaluate(extracted, workspace):
     return {"environment": {"system": platform.system(), "architecture": platform.machine(),
                             "python": platform.python_version(),
                             "cc": capture([compiler, "--version"], extracted).stdout.splitlines()[0]},
-            "scalar_proof": proof.stdout.strip(), "tests": tests, "project_init": starter, "test_runner": runner, "industry_tests": industry.stdout.splitlines()[-1], "formal": formal, "cli_checks": checks, "attendance_row_smoke": row_smoke,
+            "booking_proof": booking_proof.stdout.strip(), "scalar_proof": proof.stdout.strip(), "tests": tests, "project_init": starter, "test_runner": runner, "industry_tests": industry.stdout.splitlines()[-1], "formal": formal, "cli_checks": checks, "attendance_row_smoke": row_smoke,
             "native_smoke": {"entry": "withdraw", "args": [100, 40], "output": "60", "exit": 0}}
 
 
@@ -292,7 +300,7 @@ def release(destination):
         cli_path = workspace / f"{stem}.pyz"
         cli_path.write_bytes((extracted / "sated.pyz").read_bytes())
         report["portable_cli"] = {"name": cli_path.name, "sha256": hashlib.sha256(cli_path.read_bytes()).hexdigest(),
-                                  "checks": ["installed sated command", "version", "run", "verify", "prove shipping contract", "native build and run", "test and negative control", "init project and test"]}
+                                  "checks": ["installed sated command", "version", "run", "verify", "prove shipping and booking contracts", "native build and run", "test and negative control", "init project and test"]}
         receipt = workspace / f"{stem}-checks.json"
         receipt.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         for artifact in (zip_path, cli_path, receipt):
