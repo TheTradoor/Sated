@@ -1,0 +1,7 @@
+// A shortage returns err, so an unconditional read of ok can fault.
+import "../industry/stock.sated" as stock;
+
+fn remaining(on_hand: u16, requested: u16) -> u16 {
+    let reservation = stock.reserve(on_hand, requested);
+    reservation.ok
+}

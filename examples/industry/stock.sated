@@ -9,3 +9,12 @@ fn reserve(on_hand: u16, requested: u16) -> Reservation
     if requested <= on_hand { Reservation.ok(on_hand - requested) }
     else { Reservation.err(requested - on_hand) }
 }
+
+// A fully filled order needs no backorder. Otherwise return the missing units.
+fn backorder(on_hand: u16, requested: u16) -> u16
+    ensures if requested <= on_hand { result == 0u16 }
+            else { result == requested - on_hand };
+{
+    let reservation = reserve(on_hand, requested);
+    if reservation.is_err { reservation.err } else { 0u16 }
+}

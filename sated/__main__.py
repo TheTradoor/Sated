@@ -66,7 +66,7 @@ def main(argv=None):
         ("check", "check names, types and the call graph"),
         ("run", "interpret one function with checked contracts"),
         ("verify", "enumerate a complete finite input domain"),
-        ("prove", "prove a scalar contract using the pinned Lean toolchain"),
+        ("prove", "prove a scalar or tagged-result contract using the pinned Lean toolchain"),
         ("compare", "compare admission and outputs across two complete input domains"),
         ("emit-c", "write C99 for an executable to stdout"),
         ("build", "compile a native executable using cc"),
@@ -147,7 +147,7 @@ def main(argv=None):
             if len(values) != len(entry.params):
                 raise SatedError(f"--witness expects {len(entry.params)} values", entry.name)
             if any(ty not in (*MAX_INTEGER, "bool") for _, ty in entry.params):
-                raise Limit("INCONCLUSIVE: prove supports only u8, u16 and bool functions", entry.name)
+                raise Limit("INCONCLUSIVE: prove entry parameters must be u8, u16 or bool", entry.name)
             witness = [input_value(value, ty) for value, (_, ty) in zip(values, entry.params)]
             print(prove(functions, entry, witness, args.emit_lean))
         elif args.command == "verify":

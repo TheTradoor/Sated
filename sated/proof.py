@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import tempfile
 
-from .runtime import CALL_BUDGET, DOMAINS, Excluded, Fault, Limit, Machine, display, input_count
+from .runtime import CALL_BUDGET, DOMAINS, Excluded, Fault, Limit, Machine, PostconditionFault, display, input_count
 from .syntax import MAX_INTEGER, SatedError
 
 LEAN_VERSION = "4.19.0"
@@ -19,6 +19,18 @@ class Term:
     value: str
     safe: str = "True"
     calls: str = "0"
+
+
+def lean_type(functions, ty, at):
+    if ty == "bool":
+        return "Bool"
+    if ty in MAX_INTEGER:
+        return "Nat"
+    schema = functions.types.get(ty)
+    if schema and schema.kind == "variant" and all(t in DOMAINS for t in schema.fields.values()):
+        return "(Nat × Nat)"
+    raise Limit(f"INCONCLUSIVE: unsupported proof type '{ty}'; "
+                "expected a scalar or a variant with scalar payloads", at)
 
 
 def call_sum(parts):
@@ -40,7 +52,7 @@ class Translation:
     def call(self, node):
         op = node.at.text
         fn = self.functions[op]
-        ty = "Bool" if fn.returns == "bool" else "Nat"
+        ty = lean_type(self.functions, fn.returns, fn.name)
         if op not in self.helpers:
             helper = Translation(self.functions, self.helpers)
             binders = helper.parameters(fn)
@@ -62,6 +74,25 @@ class Translation:
         count = call_sum([*(a.calls for a in args), f"{call}.calls"])
         return Term(value, safe, count)
 
+    def variant(self, node):
+        child, = node.children
+        constructing = node.kind == "variant"
+        owner = node.ty if constructing else child.ty
+        ty = lean_type(self.functions, owner, node.at)
+        fields = self.functions.types[owner].fields
+        tag = node.at.text.removeprefix("is_") if node.kind == "tag_test" else node.at.text
+        index = list(fields).index(tag)
+        term = self.expression(child)
+        if constructing:
+            payload = f"(if {term.value} then 1 else 0)" if child.ty == "bool" else term.value
+            return Term(self.bind(ty, f"({index}, {payload}) -- {tag}"), term.safe, term.calls)
+        active = self.bind("Prop", f"{term.value}.1 = {index}")
+        if node.kind == "tag_test":
+            return Term(active, term.safe, term.calls)
+        payload = f"{term.value}.2"
+        value = f"({payload} = 1)" if node.ty == "bool" else payload
+        return Term(value, self.bind("Prop", f"{term.safe} ∧ {active}"), term.calls)
+
     def expression(self, node):
         kind, op = node.kind, node.at.text
         if kind == "literal":
@@ -70,6 +101,8 @@ class Translation:
             return Term(op.removesuffix("u16"))
         if kind == "name":
             return Term(self.names[op])
+        if kind in {"variant", "tag_test", "payload"}:
+            return self.variant(node)
         if kind == "call":
             return self.call(node)
         if kind not in {"cast", "unary", "binary", "if"} or (
@@ -77,7 +110,7 @@ class Translation:
             raise Limit(f"INCONCLUSIVE: prove does not support {kind} '{node.at.spelling}'", node.at)
         args = [self.expression(c) for c in node.children]
         a = args[0]
-        ty = "Prop" if node.ty == "bool" else "Nat"
+        ty = "Prop" if node.ty == "bool" else lean_type(self.functions, node.ty, node.at)
         if kind == "cast":
             return Term(a.value, self.bind("Prop", f"{a.safe} ∧ {a.value} ≤ {MAX_INTEGER[node.ty]}"), a.calls)
         if kind == "unary":
@@ -115,12 +148,11 @@ class Translation:
         return Term(self.bind(ty, value), self.bind("Prop", guard), calls)
 
     def parameters(self, fn):
-        if fn.returns not in DOMAINS or any(ty not in DOMAINS for _, ty in fn.params):
-            raise Limit("INCONCLUSIVE: prove supports only u8, u16 and bool functions", fn.name)
+        lean_type(self.functions, fn.returns, fn.name)
         binders = []
         for i, (token, ty) in enumerate(fn.params):
             arg = f"x{i}"
-            binders.append(f"({arg} : {'Bool' if ty == 'bool' else 'Nat'})")
+            binders.append(f"({arg} : {lean_type(self.functions, ty, token)})")
             self.names[token.text] = self.bind("Prop", f"{arg} = true") if ty == "bool" else arg
         return binders
 
@@ -150,6 +182,8 @@ class Translation:
 
 
 def lean_source(functions, fn, witness):
+    if any(ty not in DOMAINS for _, ty in fn.params):
+        raise Limit("INCONCLUSIVE: prove entry parameters must be u8, u16 or bool", fn.name)
     helpers = {}
     translation = Translation(functions, helpers)
     binders = translation.parameters(fn)
@@ -232,12 +266,16 @@ def prove(functions, fn, witness, emit_lean):
         raise Limit("INCONCLUSIVE: admission witness is excluded; pass an admitted input with --witness",
                     fn.name) from None
     except Fault as error:
-        raise Fault(f"COUNTEREXAMPLE {fn.name.spelling}({', '.join(map(display, witness))}): {error}",
-                    error.at) from None
+        detail = ""
+        if isinstance(error, PostconditionFault) and isinstance(error.result, dict):
+            detail = f" (result={display(error.result)})"
+        args = ", ".join(map(display, witness))
+        raise Fault(f"COUNTEREXAMPLE {fn.name.spelling}({args}): {error}{detail}", error.at) from None
     check_with_lean(source, fn)
     if emit_lean:
         return source.rstrip()
     total = input_count(fn)
     noun = "input" if total == 1 else "inputs"
-    return (f"PROVED {fn.name.spelling}: checked scalar contract over {total:,} typed {noun} "
+    kind = "scalar" if fn.returns in DOMAINS else "variant result"
+    return (f"PROVED {fn.name.spelling}: checked {kind} contract over {total:,} typed {noun} "
             f"(Lean {LEAN_VERSION}); admitted witness ({', '.join(map(display, witness))})")

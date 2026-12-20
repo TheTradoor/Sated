@@ -1,8 +1,8 @@
 # The Lean specification
 
-Sated 0.1.0-alpha.13 includes a handwritten, executable Lean model for byte and word arithmetic, function contracts, bounded iteration, list indexing, attendance totals, UTF-8 text, and typed row results. The same definitions that appear in the theorems generate the expected results used in conformance tests. The existing Sated interpreter and C emitter are separate implementations.
+Sated 0.1.0-alpha.14 includes a handwritten, executable Lean model for byte and word arithmetic, function contracts, bounded iteration, list indexing, attendance totals, UTF-8 text, and typed row results. The same definitions that appear in the theorems generate the expected results used in conformance tests. The existing Sated interpreter and C emitter are separate implementations.
 
-The release also checks generated theorems about user-written scalar functions through `sated prove`. These are separate from the handwritten model and its 70 theorems. See [Proving a scalar contract](language.md#proving-a-scalar-contract) for the translation boundary and proof replay.
+The release also checks generated theorems about user-written functions with scalar or tagged results through `sated prove`. These are separate from the handwritten model and its 70 theorems. See [Proving a scalar contract](language.md#proving-a-scalar-contract) for the translation boundary and proof replay.
 
 ## Reproduce the checks
 

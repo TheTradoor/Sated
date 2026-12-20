@@ -13,6 +13,14 @@ class Fault(SatedError):
     """The evaluated program raised a language-level fault."""
 
 
+class PostconditionFault(Fault):
+    """Preserve the returned value for tools that explain a failed contract."""
+
+    def __init__(self, message, at=None, *, result=None):
+        super().__init__(message, at)
+        self.result = result
+
+
 class Limit(SatedError):
     """A resource limit prevented a complete result."""
 
@@ -161,8 +169,9 @@ class Machine:
         env["result"] = result
         for clause in fn.ensures:
             if not self.evaluate(clause, env):
-                detail = "" if fn.returns not in DOMAINS else f" (result={display(result)})"
-                raise Fault(f"postcondition failed in {fn.name.spelling}{detail}", clause.at)
+                detail = f" (result={display(result)})" if fn.returns in DOMAINS else ""
+                raise PostconditionFault(f"postcondition failed in {fn.name.spelling}{detail}",
+                                         clause.at, result=result)
         return result
 
 
