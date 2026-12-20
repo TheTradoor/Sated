@@ -228,6 +228,11 @@ def evaluate(extracted, workspace):
         ("industry/label.sated", "check_label", ["Paket 📦"], 0, "65,535 UTF-8 bytes"),
         ("failures/label_width.sated", "fits", ["ééé"], 1, 'COUNTEREXAMPLE fits("ééé")'),
     ])
+    record_checks = packaged_proofs([
+        ("report.sated", "read_row", ["José,260", "7"], 0, "PROVED read_row"),
+        ("failures/wrong_error_row.sated", "check_count", ["65536", "42"], 1,
+         'result={"err":{"row":1,"field":"count","code":"invalid_u16"}}'),
+    ])
     attendance = str(extracted / "examples/attendance.sated")
     for entry, arguments, expected_code, expected_text in [
             ("total_attendance", ["[200,180,260]"], 0, "640"),
@@ -293,7 +298,7 @@ def evaluate(extracted, workspace):
     return {"environment": {"system": platform.system(), "architecture": platform.machine(),
                             "python": platform.python_version(),
                             "cc": capture([compiler, "--version"], extracted).stdout.splitlines()[0]},
-            "text_proofs": text_checks, "stock_proofs": stock_checks, "booking_proof": booking_proof.stdout.strip(), "scalar_proof": proof.stdout.strip(), "tests": tests, "project_init": starter, "test_runner": runner, "industry_tests": industry.stdout.splitlines()[-1], "formal": formal, "cli_checks": checks, "attendance_row_smoke": row_smoke,
+            "record_proofs": record_checks, "text_proofs": text_checks, "stock_proofs": stock_checks, "booking_proof": booking_proof.stdout.strip(), "scalar_proof": proof.stdout.strip(), "tests": tests, "project_init": starter, "test_runner": runner, "industry_tests": industry.stdout.splitlines()[-1], "formal": formal, "cli_checks": checks, "attendance_row_smoke": row_smoke,
             "native_smoke": {"entry": "withdraw", "args": [100, 40], "output": "60", "exit": 0}}
 
 
