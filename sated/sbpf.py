@@ -64,6 +64,11 @@ def word_muldiv_operands(node):
 
 class SbpfEmitter(Emitter):
     def expr(self, node):
+        if node.kind == "binary" and node.ty == "u64" and node.at.text == "*":
+            left, right = (self.expr(child) for child in node.children)
+            result = self.temp(f"sated_checked_word_product({left}, {right}, &ctx->status)", "u64")
+            self.write(f"if (ctx->status) return {self.zero};")
+            return result
         operands = word_muldiv_operands(node)
         if operands is None:
             return super().expr(node)
