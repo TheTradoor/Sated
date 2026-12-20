@@ -41,6 +41,26 @@ class Commands(unittest.TestCase):
         self.call(BASE + ["run", file, "withdraw"], 2, "expects 2")
         self.call(BASE + ["emit-c", file, "withdraw"], 0, "int sated_fn_withdraw(")
 
+    def test_ethereum_abi_and_target_errors(self):
+        import json
+
+        inventory = "examples/portable/inventory.sated"
+        abi = json.loads(self.call(BASE + ["emit-abi", inventory, "reserve"], 0, "uint64").stdout)
+        self.assertEqual([p["type"] for p in abi[0]["inputs"]], ["uint64", "uint64"])
+        self.assertEqual([entry["type"] for entry in abi], ["function", "error"])
+        ts = self.call(BASE + ["emit-abi", inventory, "reserve", "--typescript"], 0, "export const abi").stdout
+        self.assertEqual(json.loads(ts.removeprefix("export const abi = ").removesuffix(" as const;\n")), abi)
+        self.src.write_text("fn scalar(x:u64)->u64 {x}")
+        original = self.src.read_bytes()
+        self.call(BASE + ["build", self.src, "scalar", "--target", "evm", "-o", self.src], 2, "different")
+        self.assertEqual(self.src.read_bytes(), original)
+        self.src.write_text("fn unsupported(x:text)->u16 {x.length}")
+        output = self.temp / "existing.json"
+        output.write_text("keep")
+        self.call(BASE + ["build", self.src, "unsupported", "--target", "evm", "-o", output],
+                  2, "portable IR does not support type text")
+        self.assertEqual(output.read_text(), "keep")
+
     def test_expected_failures_and_replay(self):
         file = "examples/failures/off_by_one.sated"
         message = "postcondition failed in withdraw (result=1)"
