@@ -23,6 +23,10 @@ sated emit-abi examples/portable/inventory.sated reserve --typescript > reserve.
 
 The JSON contains deployment bytecode, runtime bytecode, the ABI and a source location for each contract fault. The same source also builds with `--target sbpf`. See [Ethereum setup, local replay and gas measurements](docs/evm.md).
 
+## Issue and redeem a reservation voucher
+
+The [reservation voucher](docs/vouchers.md) runs on Ethereum and Solana. Its issuer assigns each voucher to a holder. The holder can redeem it once, and the voucher ID stays consumed. Both targets compile the same Sated policy and test unauthorized calls against persistent VM state.
+
 ## Try it from this repo
 
 On Linux with Python 3.12 or 3.13, clone the repo and install the CLI in a virtual environment. Install a C99 compiler named `cc` if you want to build native executables or run the two-backend test runner.
