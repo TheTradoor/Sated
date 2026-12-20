@@ -1,0 +1,47 @@
+// These functions exercise evaluation order and fault attribution in the conformance gate.
+fn add(a:u8, b:u8) -> u8 { a + b }
+fn sub(a:u8, b:u8) -> u8 { a - b }
+fn mul(a:u8, b:u8) -> u8 { a * b }
+fn quot(a:u8, b:u8) -> u8 { a / b }
+fn rem(a:u8, b:u8) -> u8 { a % b }
+
+fn staged(x:u8) -> u8
+    requires x != 0;
+    requires 16 / x > 0;
+    ensures result < 10;
+    ensures 8 / result > 0;
+{ x - 1 }
+
+fn pre_fault(x:u8) -> u8
+    requires 8 % x == 0;
+{ x }
+
+fn body_fault(x:u8) -> u8
+    requires x != 0;
+    ensures false;
+{ 0 - x }
+
+fn post_overflow(x:u8) -> u8
+    ensures result + 1 > result;
+{ x }
+
+fn child(x:u8) -> u8
+    requires x > 0;
+    ensures result < 7;
+{ x }
+
+fn parent(x:u8) -> u8 { child(x) }
+
+fn flagged(x:bool) -> bool
+    ensures result;
+{ !x }
+
+fn alternating(days:u8) -> bool {
+    fold i in days from flag = false { !flag }
+}
+fn early_fault(days:u8) -> u8 {
+    fold i in days from total = 0 { if i == 3 { 1 / 0 } else { total + 1 } }
+}
+fn nested_cost(days:u8) -> u8 {
+    fold i in days from a = 0 { fold j in days from b = a { b } }
+}
