@@ -1,4 +1,5 @@
 """Exercise the public proof command, its replay artifact and negative controls."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -90,7 +91,8 @@ fn call(n:u8)->u8 {positive(n)}
         self.assertIn("witness is excluded", self.command("prove", path, "positive", code=3))
         self.assertIn("PROVED", self.command("prove", path, "positive", "--witness", "1"))
         self.assertIn("precondition failed in positive", self.command("prove", path, "call", code=1))
-        for fn in ("impossible", "square", "length"):
+        self.assertIn("PROVED length", self.command("prove", path, "length"))
+        for fn in ("impossible", "square"):
             self.assertIn("INCONCLUSIVE", self.command("prove", path, fn, code=3))
         self.assertIn("--witness expects", self.command("prove", path, "positive", "--witness", code=2))
         self.assertIn("expected a decimal", self.command("prove", path, "positive", "--witness", "256", code=2))
@@ -297,7 +299,7 @@ fn inactive(b:bool)->bool {let a=select(b,0); a.flag}
         self.assertIn('result={"count":0}', self.command("prove", path, "miscount", "--witness", "3", code=1))
         self.assertIn("entry parameters", self.command("prove", path, "read", code=3))
 
-    def test_variant_scope_fails_closed_for_text_and_records(self):
+    def test_variant_text_support_and_record_boundary(self):
         path = self.example("""
 record Row(n:u8)
 variant Mixed(ok:u8, err:text)
@@ -306,5 +308,72 @@ fn text_case()->Mixed {Mixed.ok(0)}
 fn row_case()->Tagged {Tagged.other(0)}
 fn local()->bool {let m=Mixed.ok(0); m.is_ok}
 """)
-        for entry in ("text_case", "row_case", "local"):
-            self.assertIn("unsupported proof type", self.command("prove", path, entry, code=3))
+        for entry in ("text_case", "local"):
+            self.assertIn("PROVED", self.command("prove", path, entry))
+        self.assertIn("unsupported proof type", self.command("prove", path, "row_case", code=3))
+
+    def test_label_lengths_and_kernel_replay(self):
+        path = ROOT / "examples/industry/label.sated"
+        value = "Paket 📦"
+        source = self.command("prove", path, "check_label", "--witness", value, "--emit-lean")
+        self.assertIn("x0.utf8ByteSize ≤ 65535", source)
+        file = self.work / "Label.lean"
+        file.write_text(source, encoding="utf-8")
+        replay = subprocess.run(["lean", "-t", "0", "-DwarningAsError=true", file.name],
+                                cwd=self.work, capture_output=True, text=True, timeout=30)
+        self.assertEqual(replay.returncode, 0, replay.stdout + replay.stderr)
+        self.assertIn("'SatedProof.all_inputs'", replay.stdout)
+        self.assertIn("65,535 UTF-8 bytes", self.command("prove", path, "check_label",
+                                                         "--witness", "a" * 65535))
+        self.assertIn("exceeds 65535 UTF-8 bytes", self.command("prove", path, "check_label",
+                                                                "--witness", "📦" * 16384, code=2))
+        wrong = ROOT / "examples/failures/label_width.sated"
+        self.assertIn("INCONCLUSIVE", self.command("prove", wrong, "fits", "--witness", "A", code=3))
+        self.assertIn('COUNTEREXAMPLE fits("ééé")', self.command("prove", wrong, "fits",
+                                                                "--witness", "ééé", code=1))
+
+    def test_inspection_proves_both_tags_and_exact_error(self):
+        path = ROOT / "examples/industry/inspection.sated"
+        self.assertIn("281,474,976,710,656", self.command("prove", path, "inspect"))
+        wrong = self.example(path.read_text().replace('Inspection.err("reversed_bounds")',
+                                                     'Inspection.err("out_of_range")'))
+        self.assertIn("INCONCLUSIVE", self.command("prove", wrong, "inspect", code=3))
+        self.assertIn('result={"err":"out_of_range"}', self.command("prove", wrong, "inspect",
+                                                                    "--witness", "100", "110", "90", code=1))
+
+    def test_text_calls_equality_and_guards(self):
+        path = self.example("""
+variant Reply(ok:text, err:text, count:u16)
+fn keep(x:text)->text ensures result == x; {x}
+fn get(r:Reply)->text requires r.is_ok; {r.ok}
+fn roundtrip(x:text)->text ensures result == x; {get(Reply.ok(keep(x)))}
+fn same(x:text,y:text)->bool ensures result == (x == y); {Reply.ok(x) == Reply.ok(y)}
+fn tags(x:text)->bool ensures result; {Reply.ok(x) != Reply.err(x) && Reply.ok(x) != Reply.count(0u16)}
+fn mixed(n:u16)->u16 ensures result == n; {Reply.count(n).count}
+fn inactive(x:text)->text {Reply.ok(x).err}
+fn size(x:text)->bool ensures result; {x.length <= x.byte_length && x.byte_length <= 65535u16}
+fn only(x:text)->text requires x == "yes"; {x}
+fn wrong(x:text)->text {get(Reply.err(x))}
+fn parse(x:text)->u16 {x.to_u16}
+""")
+        for entry in ("roundtrip", "same", "tags", "mixed", "size"):
+            self.assertIn("PROVED", self.command("prove", path, entry))
+        self.assertIn("witness is excluded", self.command("prove", path, "only", code=3))
+        self.assertIn("PROVED only", self.command("prove", path, "only", "--witness", "yes"))
+        self.assertIn("precondition failed in get", self.command("prove", path, "wrong", code=1))
+        self.assertIn("inactive variant alternative err", self.command("prove", path, "inactive", code=1))
+        self.assertIn("INCONCLUSIVE", self.command("prove", path, "parse", code=3))
+        self.assertEqual(self.command("run", path, "same", "é", "e\u0301").strip(), "false")
+
+    def test_text_literals_roundtrip_through_lean(self):
+        from sated.proof import lean_literal
+        value = '\0\b\f\r\n\t"\\é\u2028📦'
+        literal = json.dumps(value, ensure_ascii=True)
+        path = self.example(f"fn sample()->text ensures result == {literal}; {{ {literal} }}")
+        self.assertIn("PROVED sample", self.command("prove", path, "sample"))
+        file = self.work / "Literal.lean"
+        file.write_text(f"example : ({lean_literal(value)} : String).toList.map Char.toNat = "
+                        f"{list(map(ord, value))} := by decide\n", encoding="utf-8")
+        replay = subprocess.run(["lean", "-t", "0", "-DwarningAsError=true", file.name],
+                                cwd=self.work, capture_output=True, text=True, timeout=30)
+        self.assertEqual(replay.returncode, 0, replay.stdout + replay.stderr)
