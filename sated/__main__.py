@@ -1,0 +1,169 @@
+"""Command line entry point for the Sated experiment."""
+import argparse
+from pathlib import Path
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from . import FULL_NAME, __version__
+from .checker import integer_value
+from .modules import load_project
+from .native import emit
+from .runtime import DEFAULT_MAX_CASES, Fault, Limit, Machine, compare, display, verify
+from .stream_io import StreamError, process
+from .syntax import SatedError, MAX_INTEGER, MAX_LIST, element_type, validate_text
+
+
+def input_value(text, ty):
+    if ty == "text":
+        return validate_text(text)
+    elem = element_type(ty)
+    if elem:
+        if not (text.startswith("[") and text.endswith("]")):
+            raise SatedError(f"expected a bracketed {ty}")
+        items = text[1:-1].split(",") if text != "[]" else []
+        if len(items) > MAX_LIST:
+            raise SatedError(f"list exceeds {MAX_LIST} elements")
+        return tuple(input_value(item, elem) for item in items)
+    if ty in MAX_INTEGER:
+        return integer_value(text, ty)
+    if ty != "bool":
+        raise SatedError(f"call {ty} parameters from a Sated function")
+    if text not in ("true", "false"):
+        raise SatedError("expected true or false")
+    return text == "true"
+
+
+def build(code, output, sources):
+    if any(output.resolve() == source or (output.exists() and output.samefile(source))
+           for source in sources):
+        raise SatedError("choose an output different from the source file")
+    compiler = shutil.which("cc")
+    if compiler is None:
+        raise SatedError("build needs a C99 compiler named cc on PATH")
+    with tempfile.TemporaryDirectory(prefix=".sated-build-", dir=output.parent) as temp:
+        c_file = Path(temp) / "program.c"
+        binary = Path(temp) / "program"
+        c_file.write_text(code, encoding="utf-8")
+        result = subprocess.run([compiler, "-std=c99", "-O2", str(c_file), "-o", str(binary)])
+        if result.returncode:
+            raise SatedError(f"C compiler failed (exit {result.returncode})")
+        os.replace(binary, output)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="sated", description=f"Sated — {FULL_NAME}.")
+    parser.add_argument("--version", action="version", version=f"Sated {__version__}")
+    subs = parser.add_subparsers(dest="command", required=True)
+    init = subs.add_parser("init", help="create a starter Sated project in a new or empty directory")
+    init.add_argument("directory", type=Path)
+    test = subs.add_parser("test", help="run .satedtest cases in the interpreter and native executable")
+    test.add_argument("path", type=Path, nargs="?", default=Path("tests"))
+    for name, help_text in (
+        ("process", "reduce UTF-8 lines from a file or stdin"),
+        ("check", "check names, types and the call graph"),
+        ("run", "interpret one function with checked contracts"),
+        ("verify", "enumerate a complete finite input domain"),
+        ("compare", "compare admission and outputs across two complete input domains"),
+        ("emit-c", "write C99 for an executable to stdout"),
+        ("build", "compile a native executable using cc"),
+    ):
+        sub = subs.add_parser(name, help=help_text)
+        sub.add_argument("file", type=Path)
+        if name == "verify":
+            sub.add_argument("entry", nargs="?", help="default: verify every function in source order")
+            sub.add_argument("--max-cases", type=int, default=DEFAULT_MAX_CASES)
+        elif name == "compare":
+            sub.add_argument("entry", help="left function")
+            sub.add_argument("other", help="right function")
+            sub.add_argument("--max-cases", type=int, default=DEFAULT_MAX_CASES)
+        elif name != "check":
+            sub.add_argument("entry")
+        if name == "process":
+            sub.add_argument("input", nargs="?", default="-")
+            sub.add_argument("--output", default="-")
+        if name == "run":
+            sub.add_argument("values", nargs="*")
+        if name == "build":
+            sub.add_argument("-o", "--output", required=True, type=Path)
+    args = parser.parse_args(argv)
+    if args.command == "init":
+        from .project_init import init_project
+        try:
+            init_project(args.directory)
+        except (OSError, ValueError) as error:
+            print(error, file=sys.stderr)
+            return 2
+        print(f"Created Sated project in {args.directory}. See {args.directory / 'README.md'} to get started.")
+        return 0
+    if args.command == "test":
+        from .test_runner import run_tests
+        return run_tests(args.path)
+    try:
+        functions = load_project(args.file)
+        if args.command == "check":
+            print(f"OK: {len(functions)} function(s) type-checked")
+            return 0
+        entries = functions.entry_points
+        stream = functions.stream_entries.get(args.entry)
+        if args.command == "process":
+            if stream is None:
+                raise SatedError(f"unknown stream '{args.entry}'")
+            process(functions, stream, args.input, args.output)
+            return 0
+        if stream and args.command in ("build", "emit-c"):
+            from .native_stream import emit_stream
+            code = emit_stream(functions, stream)
+            if args.command == "build":
+                build(code, args.output, functions.sources)
+                print(f"Built {args.output}")
+            else:
+                sys.stdout.write(code)
+            return 0
+        if stream:
+            raise SatedError(f"'{args.entry}' is a stream; use process or select a pure callback")
+        if args.command == "verify" and args.entry is None and not functions.entries:
+            raise SatedError("no local functions to verify; select an imported callback")
+        entry = entries.get(args.entry)
+        if args.entry is not None and entry is None:
+            raise SatedError(f"unknown entry '{args.entry}'; available: {', '.join(entries)}")
+        if args.command in ("verify", "compare") and args.max_cases < 1:
+            raise SatedError("--max-cases must be positive")
+        if args.command == "compare":
+            if args.other not in entries:
+                raise SatedError(f"unknown entry '{args.other}'")
+            print(compare(functions, entry, entries[args.other], args.max_cases))
+        elif args.command == "verify":
+            for fn in ([entry] if entry else functions.entries.values()):
+                print(verify(functions, fn, args.max_cases))
+        elif args.command == "run":
+            if len(args.values) != len(entry.params):
+                raise SatedError(f"'{entry.name.text}' expects {len(entry.params)} arguments")
+            values = [input_value(value, ty) for value, (_, ty) in zip(args.values, entry.params)]
+            print(display(Machine(functions).invoke(entry, values)))
+        elif args.command == "emit-c":
+            sys.stdout.write(emit(functions, entry))
+        else:
+            build(emit(functions, entry), args.output, functions.sources)
+            print(f"Built {args.output}")
+        return 0
+    except StreamError as error:
+        print(error, file=sys.stderr)
+        return error.status
+    except BrokenPipeError:
+        return 1
+    except Limit as error:
+        print(error.render(args.file), file=sys.stderr)
+        return 3
+    except Fault as error:
+        print(error.render(args.file), file=sys.stderr)
+        return 1
+    except (OSError, SatedError) as error:
+        print(error.render(args.file) if isinstance(error, SatedError) else str(error), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
