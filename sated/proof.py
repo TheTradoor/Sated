@@ -1,4 +1,4 @@
-"""Lower straight-line scalar contracts to Lean and check them with the pinned kernel."""
+"""Translate acyclic scalar functions and their contracts for the pinned Lean kernel."""
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import tempfile
 
-from .runtime import DOMAINS, Excluded, Fault, Limit, Machine, display, input_count
+from .runtime import CALL_BUDGET, DOMAINS, Excluded, Fault, Limit, Machine, display, input_count
 from .syntax import MAX_INTEGER, SatedError
 
 LEAN_VERSION = "4.19.0"
@@ -18,10 +18,17 @@ LEAN_COMMIT = "6caaee842e9495688c1567e78c0e68dbb96942aa"
 class Term:
     value: str
     safe: str = "True"
+    calls: str = "0"
+
+
+def call_sum(parts):
+    return " + ".join(count for count in parts if count != "0") or "0"
 
 
 class Translation:
-    def __init__(self):
+    def __init__(self, functions, helpers):
+        self.functions = functions
+        self.helpers = helpers
         self.lines = []
         self.names = {}
 
@@ -29,6 +36,31 @@ class Translation:
         name = f"v{len(self.lines)}"
         self.lines.append(f"  let {name} : {ty} := {expression}")
         return name
+
+    def call(self, node):
+        op = node.at.text
+        fn = self.functions[op]
+        ty = "Bool" if fn.returns == "bool" else "Nat"
+        if op not in self.helpers:
+            helper = Translation(self.functions, self.helpers)
+            binders = helper.parameters(fn)
+            result, admitted, pre_safe = helper.function(fn)
+            name = f"callee{len(self.helpers)}"
+            value = f"decide {result.value}" if fn.returns == "bool" else result.value
+            definition = [f"-- Sated function {fn.name.spelling}",
+                          f"def {name} {' '.join(binders)} : CallResult {ty} :=",
+                          *helper.lines,
+                          f"  ⟨{value}, {pre_safe} ∧ {admitted} ∧ {result.safe}, {result.calls}⟩"]
+            self.helpers[op] = name, definition
+        name, _ = self.helpers[op]
+        args = [self.expression(child) for child in node.children]
+        actuals = [f"(decide {a.value})" if ty == "bool" else a.value
+                   for a, (_, ty) in zip(args, fn.params)]
+        call = self.bind(f"CallResult {ty}", " ".join([name, *actuals]))
+        value = f"({call}.value = true)" if fn.returns == "bool" else f"{call}.value"
+        safe = self.bind("Prop", " ∧ ".join([*(a.safe for a in args), f"{call}.valid"]))
+        count = call_sum([*(a.calls for a in args), f"{call}.calls"])
+        return Term(value, safe, count)
 
     def expression(self, node):
         kind, op = node.kind, node.at.text
@@ -38,6 +70,8 @@ class Translation:
             return Term(op.removesuffix("u16"))
         if kind == "name":
             return Term(self.names[op])
+        if kind == "call":
+            return self.call(node)
         if kind not in {"cast", "unary", "binary", "if"} or (
                 kind == "binary" and op in {"*", "/", "%"}):
             raise Limit(f"INCONCLUSIVE: prove does not support {kind} '{node.at.spelling}'", node.at)
@@ -45,16 +79,22 @@ class Translation:
         a = args[0]
         ty = "Prop" if node.ty == "bool" else "Nat"
         if kind == "cast":
-            return Term(a.value, self.bind("Prop", f"{a.safe} ∧ {a.value} ≤ {MAX_INTEGER[node.ty]}"))
+            return Term(a.value, self.bind("Prop", f"{a.safe} ∧ {a.value} ≤ {MAX_INTEGER[node.ty]}"), a.calls)
         if kind == "unary":
-            return Term(self.bind("Prop", f"¬ {a.value}"), a.safe)
+            return Term(self.bind("Prop", f"¬ {a.value}"), a.safe, a.calls)
         b = args[1]
+        calls = call_sum([a.calls, b.calls])
         if kind == "if":
             c = args[2]
+            selected = (b.calls if b.calls == c.calls else
+                        f"(if {a.value} then {b.calls} else {c.calls})")
+            calls = call_sum([a.calls, selected])
             value = f"if {a.value} then {b.value} else {c.value}"
             guard = f"{a.safe} ∧ ({a.value} → {b.safe}) ∧ (¬ {a.value} → {c.safe})"
         elif op in ("&&", "||"):
             condition = a.value if op == "&&" else f"¬ {a.value}"
+            if b.calls != "0":
+                calls = call_sum([a.calls, f"(if {condition} then {b.calls} else 0)"])
             connective = "∧" if op == "&&" else "∨"
             value = f"{a.value} {connective} {b.value}"
             guard = f"{a.safe} ∧ ({condition} → {b.safe})"
@@ -72,9 +112,19 @@ class Translation:
                 guard += f" ∧ {value} ≤ {MAX_INTEGER[node.ty]}"
             elif op == "-":
                 guard += f" ∧ {b.value} ≤ {a.value}"
-        return Term(self.bind(ty, value), self.bind("Prop", guard))
+        return Term(self.bind(ty, value), self.bind("Prop", guard), calls)
 
-    def contract(self, fn):
+    def parameters(self, fn):
+        if fn.returns not in DOMAINS or any(ty not in DOMAINS for _, ty in fn.params):
+            raise Limit("INCONCLUSIVE: prove supports only u8, u16 and bool functions", fn.name)
+        binders = []
+        for i, (token, ty) in enumerate(fn.params):
+            arg = f"x{i}"
+            binders.append(f"({arg} : {'Bool' if ty == 'bool' else 'Nat'})")
+            self.names[token.text] = self.bind("Prop", f"{arg} = true") if ty == "bool" else arg
+        return binders
+
+    def function(self, fn):
         admitted = "True"
         obligations = []
         for clause in fn.requires:
@@ -82,36 +132,40 @@ class Translation:
             obligations.append(f"({admitted} → {term.safe})")
             admitted = self.bind("Prop", f"{admitted} ∧ {term.value}")
         eager = []
+        calls = ["1"]  # The runtime charges once on entry, even for a parameterless function.
         for token, expr in fn.locals:
             term = self.expression(expr)
             eager.append(term.safe)
+            calls.append(term.calls)
             self.names[token.text] = term.value
         body = self.expression(fn.body)
         self.names["result"] = body.value
         eager.append(body.safe)
+        calls.append(body.calls)
         for clause in fn.ensures:
             term = self.expression(clause)
             eager.extend((term.safe, term.value))
-        obligations.extend((f"(need = true → {admitted})",
-                            f"({admitted} → ({' ∧ '.join(eager)}))"))
-        return " ∧ ".join(obligations)
+        pre_safe = " ∧ ".join(obligations) or "True"
+        return Term(body.value, " ∧ ".join(eager), call_sum(calls)), admitted, pre_safe
 
 
-def lean_source(fn, witness):
-    if fn.returns not in DOMAINS or any(ty not in DOMAINS for _, ty in fn.params):
-        raise Limit("INCONCLUSIVE: prove supports only u8, u16 and bool functions", fn.name)
-    translation = Translation()
-    binders, bounds, arguments = [], [], []
-    for i, (token, ty) in enumerate(fn.params):
-        arg = f"x{i}"
-        arguments.append(arg)
-        binders.append(f"({arg} : {'Bool' if ty == 'bool' else 'Nat'})")
-        if ty == "bool":
-            translation.names[token.text] = translation.bind("Prop", f"{arg} = true")
-        else:
-            translation.names[token.text] = arg
-            bounds.append(f"(_h{i} : {arg} ≤ {MAX_INTEGER[ty]})")
-    goal = translation.contract(fn)
+def lean_source(functions, fn, witness):
+    helpers = {}
+    translation = Translation(functions, helpers)
+    binders = translation.parameters(fn)
+    result, admitted, pre_safe = translation.function(fn)
+    bounds = [f"(_h{i} : x{i} ≤ {MAX_INTEGER[ty]})"
+              for i, (_, ty) in enumerate(fn.params) if ty != "bool"]
+    arguments = [f"x{i}" for i in range(len(fn.params))]
+    goal = (f"({pre_safe}) ∧ (need = true → {admitted}) ∧ "
+            f"({admitted} → ({result.safe}) ∧ {result.calls} ≤ {CALL_BUDGET})")
+    definitions = []
+    if helpers:
+        definitions.extend(["structure CallResult (α : Type) where",
+                            "  value : α", "  valid : Prop", "  calls : Nat", ""])
+    for _, lines in helpers.values():
+        definitions.extend([*lines, ""])
+    unfold = ", ".join(["contract", *(name for name, _ in helpers.values())])
     parameters = ", ".join(f"x{i} = {token.text}: {ty}" for i, (token, ty) in enumerate(fn.params))
     return "\n".join([
         f"-- Sated entry {fn.name.spelling} ({parameters})",
@@ -119,13 +173,14 @@ def lean_source(fn, witness):
         "import Lean.Elab.Tactic.Omega",
         "namespace SatedProof",
         "set_option linter.unusedVariables false",
+        *definitions,
         "def contract (need : Bool) " + " ".join(binders) + " : Prop :=",
         *translation.lines, "  " + goal, "",
         "theorem admitted : contract true " + " ".join(map(display, witness)) + " := by",
-        "  simp [contract] <;> decide", "",
+        f"  simp [{unfold}] <;> decide", "",
         "theorem all_inputs " + " ".join(binders + bounds) + " :",
         "    contract false " + " ".join(arguments) + " := by",
-        "  simp [contract] <;> (repeat' split at *) <;> (try simp_all) <;> omega",
+        f"  simp [{unfold}] <;> (repeat' split at *) <;> (try simp_all) <;> omega",
         "#print axioms admitted", "#print axioms all_inputs", "end SatedProof", "",
     ])
 
@@ -151,7 +206,7 @@ def check_with_lean(source, fn):
         Path(tmp, "Contract.lean").write_text(source, encoding="utf-8")
         checked = run("-t", "0", "-DwarningAsError=true", "Contract.lean")
     if checked.returncode != 0:
-        raise Limit("INCONCLUSIVE: Lean could not prove safety and all postconditions; "
+        raise Limit("INCONCLUSIVE: Lean could not establish all contract, safety and call-budget obligations; "
                     "use run to replay a suspect input", fn.name)
     # Require both audited theorems, reject incomplete proofs and unexpected axioms.
     lines = checked.stdout.strip().splitlines()
@@ -170,7 +225,7 @@ def check_with_lean(source, fn):
 
 
 def prove(functions, fn, witness, emit_lean):
-    source = lean_source(fn, witness)
+    source = lean_source(functions, fn, witness)
     try:
         Machine(functions).invoke(fn, witness, verify_entry=True)
     except Excluded:
