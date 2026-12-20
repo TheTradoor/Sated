@@ -25,6 +25,10 @@ sated emit-abi examples/portable/inventory.sated reserve --typescript > reserve.
 
 The JSON contains deployment bytecode, runtime bytecode, the ABI and a source location for each contract fault. The same source also builds with `--target sbpf`. See [Ethereum setup, local replay and gas measurements](docs/evm.md).
 
+## Release funds with two approvals
+
+The [funded release](docs/two-approvals.md) uses one Sated rule on Aptos, CosmWasm, Ethereum and Solana. The Aptos package holds native APT until two distinct configured accounts approve. Its signed local replay checks escrow and wallet balances, including transaction fees and rollback of a batch that attempted a payout.
+
 ## Issue and redeem a reservation voucher
 
 The [reservation voucher](docs/vouchers.md) runs on Ethereum, Solana, CosmWasm and a local Aptos Move VM. Its issuer assigns each voucher to a holder. The holder can redeem it once, and the voucher ID stays consumed. All four adapters compile the same Sated policy and test unauthorized calls against persistent state in their local VMs.

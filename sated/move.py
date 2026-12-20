@@ -1,5 +1,5 @@
 """Emit a checked Move function for bounded policies with sparse admission."""
-from .finite import boolean_arms, sparse_cases
+from .finite import boolean_arms, sparse_cases, two_flag_set
 from .syntax import SatedError
 
 
@@ -22,6 +22,14 @@ def move_kernel(program):
 
     params = ", ".join(f"x{i}: {ty}" for i, ty in enumerate(fn.parameters))
     lines = [f"fun sated_rule({params}): {fn.returns} {{"]
+    flags = two_flag_set(cases, fn.parameters, fn.returns)
+    if flags is not None:
+        state, first, second = flags
+        lines.extend([f"    assert!(x{first} != x{second}, 1);",
+                      f"    let role = if (x{first}) {{ 1u8 }} else {{ 2u8 }};",
+                      f"    assert!(x{state} <= 2 && ((x{state} & role) == 0), 1);",
+                      f"    x{state} | role", "}", ""])
+        return "\n".join(lines)
     arms = boolean_arms(cases, fn.parameters)
     if arms is not None:
         i, yes, no = arms

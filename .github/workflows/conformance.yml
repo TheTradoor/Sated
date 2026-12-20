@@ -190,6 +190,7 @@ jobs:
           python tools/compare_safety.py > "$RUNNER_TEMP/safety.json"
           python tools/compare_inspection.py --output "$RUNNER_TEMP/inspection.json"
           bash tools/test_cosmwasm.sh "$RUNNER_TEMP/cw" --profiles
+          python tools/compare_funded_cw.py "$RUNNER_TEMP/funded-cw" > "$RUNNER_TEMP/funded-cw.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: cosmwasm-voucher
@@ -198,11 +199,17 @@ jobs:
             ${{ runner.temp }}/cw/*.wasm
             ${{ runner.temp }}/safety.json
             ${{ runner.temp }}/inspection.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: funded-cosmwasm
+          path: |
+            ${{ runner.temp }}/funded-cw.json
+            ${{ runner.temp }}/funded-cw/*.wasm
 
   move:
-    name: Aptos Move / signed voucher replay and arithmetic checks
+    name: Aptos Move / funded release, vouchers and policy checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -221,8 +228,21 @@ jobs:
           curl -fsSL --retry 3 https://github.com/aptos-labs/aptos-core/releases/download/aptos-cli-v9.7.0/aptos-cli-9.7.0-Ubuntu-24.04-x86_64.zip -o "$RUNNER_TEMP/aptos.zip"
           echo "1c48dc49d9cc97dab7926d42834b5b76bafc97fed98619cdaba028e2e96128dc  $RUNNER_TEMP/aptos.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/aptos.zip" -d "$RUNNER_TEMP/aptos-cli"
-          PATH="$RUNNER_TEMP/aptos-cli:$PATH" python tools/compare_move.py .move-framework/move-stdlib > "$RUNNER_TEMP/move.json"
+          export PATH="$RUNNER_TEMP/aptos-cli:$PATH"
+          sha256sum -c tests/funded/frozen.sha256
+          python tools/build_release.py --target aptos -o "$RUNNER_TEMP/funded-package" --framework .move-framework --address 0xcafe
+          python tools/compare_move.py .move-framework/move-stdlib > "$RUNNER_TEMP/move.json"
+          python tools/compare_funded_move.py .move-framework --artifact-dir "$RUNNER_TEMP/funded-modules" > "$RUNNER_TEMP/funded-move.json"
+          rustup toolchain install 1.100.1 --profile minimal
+          RUSTUP_TOOLCHAIN=1.100.1 python tools/check_funded_workflow.py .move-framework > "$RUNNER_TEMP/funded-workflow.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: aptos-move-voucher
           path: ${{ runner.temp }}/move.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: funded-aptos
+          path: |
+            ${{ runner.temp }}/funded-modules/*.mv
+            ${{ runner.temp }}/funded-move.json
+            ${{ runner.temp }}/funded-workflow.json

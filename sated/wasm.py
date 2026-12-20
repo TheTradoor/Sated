@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from .finite import boolean_arms, sparse_cases
+from .finite import boolean_arms, sparse_cases, two_flag_set
 from .portable_ir import lower_entry
 from .runtime import CALL_BUDGET
 from .syntax import SatedError
@@ -60,6 +60,12 @@ def finite_policy(program):
     params = ", ".join(f"x{i}: {ty}" for i, ty in enumerate(types))
     args = ", ".join(f"x{i}" for i in range(len(types)))
     signature = f"pub fn sated_rule({params}) -> Result<{fn.returns}, u8> {{"
+    flags = two_flag_set(cases, types, fn.returns)
+    if flags is not None:
+        state, first, second = flags
+        return "\n".join([signature, f"    let role = if x{first} {{ 1 }} else {{ 2 }};",
+                          f"    if x{first} == x{second} || x{state} > 2 || x{state} & role != 0 {{ return Err(1); }}",
+                          f"    Ok(x{state} | role)", "}", ""])
     paired = two_arm_policy(cases, types, fn.returns)
     if paired:
         return "\n".join([signature, paired, "}", ""])

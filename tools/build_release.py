@@ -11,10 +11,12 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from sated import evm, native, sbpf
+from sated.move import move_kernel
 from sated.modules import load_project
 from sated.portable_ir import lower_entry
 from sated.runtime import CALL_BUDGET
 from sated.syntax import SatedError
+from tools.build_funded_move import package
 from tools.build_voucher import abi_function, public_key
 
 APP = ROOT / "examples/portable"
@@ -22,10 +24,12 @@ APP = ROOT / "examples/portable"
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--target", choices=("sbpf", "evm"), required=True)
+    parser.add_argument("--target", choices=("sbpf", "evm", "aptos"), required=True)
     for field in ("first", "second", "payee", "escrow"):
         parser.add_argument("--" + field)
     parser.add_argument("--amount", type=int)
+    parser.add_argument("--framework", type=Path, help="local Aptos framework checkout")
+    parser.add_argument("--address", help="Aptos package publisher")
     parser.add_argument("-o", "--output", type=Path, required=True)
     args = parser.parse_args()
     names = ("first", "second", "payee", "escrow")
@@ -38,6 +42,14 @@ def main():
         or entry.returns != "u8"
     ):
         raise SatedError("expected approve(u8, bool, bool) -> u8 with authorization")
+    if args.target == "aptos":
+        if not args.framework or not args.address:
+            parser.error("Aptos requires --framework and --address")
+        try:
+            package(args.output, args.framework, args.address, move_kernel(program))
+        except ValueError as error:
+            parser.error(str(error))
+        return
     inputs = [*functions.sources, APP / "release.c", APP / "release.yul", Path(__file__)]
     if any(
         args.output.resolve() == p.resolve() or (args.output.exists() and args.output.samefile(p))
