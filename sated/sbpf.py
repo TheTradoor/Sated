@@ -216,7 +216,7 @@ def link_sbpf(source, root, work, *, symbol_map=False):
     (work / "program.c").write_text(source)
     (work / "program.ld").write_text(LINKER_SCRIPT)
     commands = [
-        [clang, "-target", "sbpfv3", "-mcpu=v3", "-O3", "-ffreestanding", "-fno-builtin",
+        [clang, "-target", "sbpfv3", "-mcpu=v3", "-O2", "-ffreestanding", "-fno-builtin",
          "-fno-jump-tables", "-ffunction-sections", "-fdata-sections", "-c", "program.c", "-o", "program.o"],
         [llvm / "bin/ld.lld", "--no-undefined", "-z", "notext", "-shared", "-Bsymbolic", "--entry",
          "entrypoint", "-T", "program.ld", "--gc-sections", "--strip-all",

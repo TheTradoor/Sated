@@ -19,6 +19,9 @@ export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$out/target}
 cargo build --release --locked --manifest-path "$out/harness/Cargo.toml" --bin decisions --bin wide --bin sated_accounts --bin sated_voucher
 cd "$root"
 "$CARGO_TARGET_DIR/release/sated_voucher" "$root/tools/build_voucher.py" "$out/voucher.so" "$root/tests/voucher_cases.csv" | tee "$out/voucher.log"
+for port in native pin; do
+    "$CARGO_TARGET_DIR/release/sated_voucher" "$root/tools/build_voucher_baseline.py" "$out/voucher-$port.so" "$root/tests/voucher_cases.csv" "$port" | tee "$out/voucher-$port.log"
+done
 python -m sated build examples/portable/inventory.sated reserve --target sbpf -o "$out/reserve.so"
 "$CARGO_TARGET_DIR/release/sated_accounts" "$out/reserve.so" --reserve
 python -m sated build examples/solana/finance.sated dispatch --target sbpf -o "$out/bin/c/full.so"
@@ -62,3 +65,5 @@ python "$root/tools/sbpf_score.py" "$baseline" "$out" | tee report.json
 python "$root/tools/profile_liquidity.py" "$out" | tee liquidity-profile.json
 python "$root/tools/profile_liquidity.py" "$out" --full-width | tee liquidity-full-width-profile.json
 python "$root/tools/profile_schedule.py" "$out" | tee schedule-profile.json
+bash "$root/tools/replay_rust_ports.sh" "$baseline" "$out"
+python "$root/tools/compare_release.py" "$out" "$baseline" "$out/comparison.csv"

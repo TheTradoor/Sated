@@ -1,0 +1,23 @@
+[package]
+name = "sated-cosmwasm-voucher"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+sated = []
+
+[dependencies]
+cosmwasm-std = "=2.3.2"
+serde = { version = "1", features = ["derive"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+overflow-checks = true
+codegen-units = 1
+strip = true

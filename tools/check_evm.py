@@ -1,6 +1,5 @@
 """Deploy actual Sated build artifacts in a local Shanghai EVM and replay scalar calls."""
 import argparse
-import ast
 from collections import Counter
 from itertools import product
 import json
@@ -11,13 +10,12 @@ import tempfile
 
 from eth_abi import decode, encode
 from eth_tester import EthereumTester, PyEVMBackend
-from eth_tester.exceptions import TransactionFailed
 from eth_utils import keccak
 from eth.vm.forks.shanghai import ShanghaiVM
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools.check_voucher_evm import replay_vouchers
+from tools.check_voucher_evm import replay_vouchers, reverted
 from sated.modules import load_project
 from sated.portable_ir import execute, lower_entry
 from sated.runtime import Fault, Limit, Machine
@@ -32,18 +30,6 @@ CODES = {"precondition": 1, "postcondition": 2, "overflow": 3, "underflow": 4,
 def cli(*args):
     return subprocess.run([sys.executable, "-m", "sated", *map(str, args)], cwd=ROOT,
                           check=True, capture_output=True, text=True).stdout
-
-
-def reverted(call):
-    try:
-        call()
-    except TransactionFailed as exc:
-        # eth-tester exposes the EVM revert buffer as the repr of a bytes object.
-        data = ast.literal_eval(str(exc))
-        if not isinstance(data, bytes):
-            raise AssertionError(f"missing EVM revert data: {exc}") from exc
-        return data
-    raise AssertionError("expected an EVM revert")
 
 
 class Replay:

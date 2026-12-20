@@ -45,6 +45,7 @@ class Function:
     ensures: tuple
     locals: tuple
     body: Expr
+    authorization_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -300,7 +301,8 @@ class Parser:
                 raise SatedError(f"parameter conflicts with import alias '{param.text}'", param)
         returns = self.typename()
         requires, ensures, bindings = [], [], []
-        for keyword, clauses in (("requires", requires), ("ensures", ensures)):
+        authorization = []
+        for keyword, clauses in (("authorizes", authorization), ("requires", requires), ("ensures", ensures)):
             while self.accept(keyword):
                 clauses.append(self.expression())
                 self.want(";")
@@ -312,7 +314,7 @@ class Parser:
             self.want(";")
         body = self.expression()
         self.want("}")
-        return Function(name, params, returns, tuple(requires), tuple(ensures), tuple(bindings), body)
+        return Function(name, params, returns, tuple(authorization + requires), tuple(ensures), tuple(bindings), body, len(authorization))
 
     def aggregate(self):
         kind = self.take().text

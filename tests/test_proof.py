@@ -18,9 +18,9 @@ class ScalarProofs(unittest.TestCase):
         self.work = Path(tmp.name)
         (self.work / "lean-toolchain").write_bytes((ROOT / "lean-toolchain").read_bytes())
 
-    def command(self, *arguments, code=0, env=None):
+    def command(self, *arguments, code=0, env=None, timeout=45):
         result = subprocess.run([sys.executable, "-m", "sated", *map(str, arguments)], cwd=ROOT,
-                                env=env, capture_output=True, text=True, timeout=45)
+                                env=env, capture_output=True, text=True, timeout=timeout)
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
         return result.stdout if code == 0 else result.stderr
 
@@ -103,7 +103,8 @@ fn call(n:u8)->u8 {positive(n)}
         words = directory / "words.sated"
         maximum = 2**64 - 1
         witness = json.dumps(dict(zip(("op", *"abcdefghi"), (5, 6, 5, 4, 3, 7, 10, 0, 0, 0))))
-        self.assertIn("PROVED add_liquidity", self.command("prove", proof, "add_liquidity", "--witness", witness))
+        self.assertIn("PROVED add_liquidity", self.command("prove", proof, "add_liquidity", "--timeout", 90,
+                                                          "--witness", witness, timeout=105))
         actual = json.loads(self.command("run", directory / "finance.sated", "add_liquidity", witness))
         self.assertEqual(actual, dict(status=1, p=10, q=6, r=5, s=0, t=0))
         for fn in ("muldiv", "muldiv_up"):

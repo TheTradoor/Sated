@@ -92,6 +92,8 @@ jobs:
         with:
           name: sated-sbpf-finance
           path: |
+            ${{ runner.temp }}/finance/voucher*.log
+            ${{ runner.temp }}/finance/voucher*.so
             ${{ runner.temp }}/finance/report.json
             ${{ runner.temp }}/finance/wide.log
             ${{ runner.temp }}/finance/division.log
@@ -124,6 +126,11 @@ jobs:
           python -m pip install '.[evm]' 'eth-tester==0.13.0b1' 'py-evm==0.12.1b1'
       - name: Deploy and replay the bytecode
         run: |
+          python -m pip install 'vyper==0.4.3'
+          python tools/compare_voucher_evm.py > "$RUNNER_TEMP/voucher-comparison.json"
+          npm install --prefix "$RUNNER_TEMP/huff" --ignore-scripts --no-audit --no-fund huffc@0.0.25
+          PATH="$RUNNER_TEMP/huff/node_modules/.bin:$PATH" TS_NODE_COMPILER_OPTIONS='{"module":"CommonJS","moduleResolution":"node"}' \
+            python tools/compare_reserve_evm.py > "$RUNNER_TEMP/reserve-comparison.json"
           python tools/check_evm.py > "$RUNNER_TEMP/evm-report.json"
           cat "$RUNNER_TEMP/evm-report.json"
       - name: Type-check and run the generated binding
@@ -138,4 +145,37 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: sated-evm-replay
-          path: ${{ runner.temp }}/evm-report.json
+          path: |
+            ${{ runner.temp }}/evm-report.json
+            ${{ runner.temp }}/voucher-comparison.json
+            ${{ runner.temp }}/reserve-comparison.json
+
+  wasm:
+    name: WebAssembly / CosmWasm and inspection replay
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+      - name: Compile and run both portable policy implementations
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.1
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_TARGET_DIR: ${{ runner.temp }}/cw-host
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
+          npm install --prefix "$RUNNER_TEMP/wasm-tools" --ignore-scripts --no-audit --no-fund binaryen@123.0.0 typescript@5.9.3
+          export PATH="$RUNNER_TEMP/wasm-tools/node_modules/.bin:$PATH"
+          python tools/check_wasm.py
+          python tools/compare_inspection.py
+          bash tools/test_cosmwasm.sh "$RUNNER_TEMP/cw"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cosmwasm-voucher
+          path: |
+            ${{ runner.temp }}/cw/*.json
+            ${{ runner.temp }}/cw/*.wasm

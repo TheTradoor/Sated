@@ -12,7 +12,12 @@ static const uint8_t issuer[32] = { $issuer };
 static const uint8_t zero[32] = {0};
 
 static int equal_key(const uint8_t *a, const uint8_t *b) {
-    for (int i = 0; i < 32; i++) if (a[i] != b[i]) return 0;
+    for (unsigned i = 0; i < 32; i += sizeof(uint64_t)) {
+        uint64_t x, y;
+        __builtin_memcpy(&x, a + i, sizeof(x));
+        __builtin_memcpy(&y, b + i, sizeof(y));
+        if (x != y) return 0;
+    }
     return 1;
 }
 
@@ -47,7 +52,7 @@ uint64_t entrypoint(uint64_t *input) {
                                    equal_key(actor->key, issuer), equal_key(actor->key, holder));
     if (ctx.status) return 1;
     if (issuing) {
-        for (int i = 0; i < 32; i++) holder[i] = recipient[i];
+        __builtin_memcpy(holder, recipient, 32);
     }
     *state = (uint64_t)next;
     return 0;

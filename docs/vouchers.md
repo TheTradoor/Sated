@@ -1,8 +1,8 @@
 # Reservation vouchers
 
-A voucher represents one reservation. Its issuer chooses a holder when it is issued. Only that holder can redeem it. Redemption leaves a permanent record, so issuing the same ID again fails. Each deployment keeps its own ledger. Issuing on both chains creates two independent reservations.
+A voucher represents one reservation. Its issuer chooses a holder when it is issued. Only that holder can redeem it. Redemption leaves a permanent record, so issuing the same ID again fails. Each deployment keeps its own ledger. Issuing the same ID on multiple chains creates independent reservations.
 
-Both adapters compile [the same Sated transition](../examples/portable/voucher.sated). The adapter reads the current state, authenticates the caller, and invokes the policy before it writes. The holder stays fixed after issuance.
+The Ethereum, Solana and CosmWasm adapters compile [the same Sated transition](../examples/portable/voucher.sated). The adapter reads the current state, authenticates the caller, and invokes the policy before it writes. The holder stays fixed after issuance.
 
 | Current state | Action | Required caller | Next state |
 | --- | --- | --- | --- |
@@ -16,7 +16,7 @@ python -m sated prove examples/portable/voucher.sated transition --witness 0 tru
 python -m sated verify examples/portable/voucher.sated transition
 ```
 
-Lean proves the transition for every admitted input to the source function. Signed VM transactions test the chain-specific authentication and persistence.
+Lean proves the transition for every admitted input to the source function. Signed transactions exercise the Ethereum and Solana adapters. The CosmWasm VM exercises the contract with a host-supplied sender and persistent test storage.
 
 ## Ethereum
 
@@ -62,8 +62,12 @@ Pass exactly two accounts in this order for both instructions:
 
 Read the status as a little-endian `u64` at offset 0 and the holder public key at offset 8. A redeemed account retains the holder and status 2. The program exposes no reset, close, or holder reassignment. Program rejection returns custom error 1. Failed transactions can still charge the fee payer.
 
+## CosmWasm
+
+The instantiating sender becomes the issuer. Each execute message carries a voucher ID, and issue also takes a validated holder address. The contract stores the holder and state under the ID; the host supplies the caller through `MessageInfo.sender`. Run the [CosmWasm comparison](comparison.md) to build the contract twice and replay the same operations with the Sated and Rust policies.
+
 ## Replay the tests
 
 The Ethereum and Solana jobs consume the [same ordered scenarios](../tests/voucher_cases.csv). They exercise unauthorized issuance, wrong-holder redemption, double redemption, reissuance, and independent vouchers. After each rejection, the Ethereum test compares the issuer and voucher storage slots. The Solana test compares complete voucher accounts. Both VMs also run two redemptions inside a single transaction. The second redemption fails, the first write rolls back, and the holder can still redeem in a later transaction. On Ethereum the holder in this test is a test contract. Separate Solana cases cover missing issuer and holder signatures.
 
-Run `python tools/check_evm.py` with the [local EVM dependencies](evm.md), and run the [existing sBPF replay](sbpf.md). The Solana harness generates a fresh issuer, signs transactions with real test keypairs, and creates voucher accounts using the System Program. Neither replay needs an external wallet or RPC endpoint.
+Run `python tools/check_evm.py` with the [local EVM dependencies](evm.md), and run the [existing sBPF replay](sbpf.md). The Solana harness uses the same deterministic test actors for each implementation, signs transactions with those test keypairs, and creates voucher accounts using the System Program. Neither replay needs an external wallet or RPC endpoint.

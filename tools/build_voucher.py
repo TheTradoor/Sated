@@ -70,6 +70,8 @@ def main():
         parser.error("--issuer is required for sBPF; on Ethereum the creating account is the issuer")
     functions = load_project(SOURCE)
     entry = functions["transition"]
+    if not entry.authorization_count:
+        raise SatedError("stateful voucher transition requires an explicit authorizes clause", entry.name)
     program = lower_entry(functions, entry)
     if program.functions[program.entry].parameters != ("u8", "bool", "bool", "bool") or entry.returns != "u8":
         raise SatedError("the voucher adapter expects transition(u8, bool, bool, bool) -> u8", entry.name)

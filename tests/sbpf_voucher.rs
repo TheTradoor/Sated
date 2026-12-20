@@ -10,15 +10,22 @@ use solana_transaction::Transaction;
 use solana_transaction_error::TransactionError;
 use std::{collections::BTreeMap, env, fs, process::Command};
 
-fn send(vm: &mut LiteSVM, payer: &Keypair, extra: &[&Keypair], ixs: &[Instruction])
-    -> Result<(), TransactionError>
+fn measured(vm: &mut LiteSVM, payer: &Keypair, extra: &[&Keypair], ixs: &[Instruction])
+    -> (Result<(), TransactionError>, u64)
 {
     // Even two identical redemption instructions must be separate, valid transactions.
     vm.expire_blockhash();
     let mut signers = vec![payer];
     signers.extend_from_slice(extra);
     let tx = Transaction::new_signed_with_payer(ixs, Some(&payer.pubkey()), &signers, vm.latest_blockhash());
-    vm.send_transaction(tx).map(|_| ()).map_err(|err| err.err)
+    match vm.send_transaction(tx) {
+        Ok(meta) => (Ok(()), meta.compute_units_consumed),
+        Err(err) => (Err(err.err), err.meta.compute_units_consumed),
+    }
+}
+fn send(vm: &mut LiteSVM, payer: &Keypair, extra: &[&Keypair], ixs: &[Instruction])
+    -> Result<(), TransactionError> {
+    measured(vm, payer, extra, ixs).0
 }
 
 fn create(vm: &mut LiteSVM, payer: &Keypair, program: Address) -> Address {
@@ -60,9 +67,13 @@ fn main() {
     let mut vm = LiteSVM::new(); // Keep signature verification enabled.
     let program = Address::new_unique();
     let payer = Keypair::new();
-    let actors = BTreeMap::from([("issuer", Keypair::new()), ("alice", Keypair::new()), ("bob", Keypair::new())]);
+    // Fixed public test identities keep key-comparison paths equal across ports.
+    let actors = BTreeMap::from([("issuer", Keypair::new_from_array([1;32])), ("alice", Keypair::new_from_array([2;32])), ("bob", Keypair::new_from_array([3;32]))]);
     let issuer = &actors["issuer"];
-    let build = Command::new("python").args([&args[0], "--target", "sbpf", "--issuer",
+    let mut builder = Command::new("python");
+    builder.arg(&args[0]);
+    if let Some(port) = args.get(3) { builder.args(["--implementation", port]); }
+    let build = builder.args(["--target", "sbpf", "--issuer",
                                             &issuer.pubkey().to_string(), "-o", &args[1]]).status().unwrap();
     assert!(build.success());
     vm.add_program(program, &fs::read(&args[1]).unwrap()).unwrap();
@@ -88,7 +99,8 @@ fn main() {
         };
         let before = snapshot(&vm, &keys);
         let ix = operation(program, keys[id], actor.pubkey(), holder);
-        let result = send(&mut vm, &payer, &[actor], &[ix]);
+        let (result, cu) = measured(&mut vm, &payer, &[actor], &[ix]);
+        println!("case,{row},{cu}");
         match outcome {
             "reject" => {
                 rejected(result, 0);
