@@ -1,0 +1,6 @@
+// This version counts Unicode scalars when enforcing a four-byte field.
+fn fits(label: text) -> bool
+    ensures result == (label.byte_length <= 4u16);
+{
+    label.length <= 4u16
+}
