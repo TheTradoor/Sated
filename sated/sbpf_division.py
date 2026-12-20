@@ -74,6 +74,13 @@ static __attribute__((noinline)) uint64_t sated_div_pair(uint64_t hi, uint64_t l
 
 static __attribute__((always_inline)) inline uint64_t sated_muldiv_word(
         uint64_t a, uint64_t b, uint64_t bias, uint64_t d, int *status) {
+    // For an unbiased ratio with a known nonzero scale, zero and identity
+    // factors are already exact. All source operands have been evaluated.
+    if (__builtin_constant_p(d) && d && __builtin_constant_p(bias) && !bias) {
+        if (!a || !b) return 0;
+        if (a == d) return b;
+        if (b == d) return a;
+    }
     // For word operands, (2^64-1)^2 + (2^64-1) is still below 2^128.
     SatedU128 n = sated_word_product(a, b) + bias;
     uint64_t hi = (uint64_t)(n >> 64), lo = (uint64_t)n;
