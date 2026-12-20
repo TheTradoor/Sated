@@ -299,7 +299,7 @@ fn inactive(b:bool)->bool {let a=select(b,0); a.flag}
         self.assertIn('result={"count":0}', self.command("prove", path, "miscount", "--witness", "3", code=1))
         self.assertIn("entry parameters", self.command("prove", path, "read", code=3))
 
-    def test_variant_text_support_and_record_boundary(self):
+    def test_variants_with_text_and_record_payloads(self):
         path = self.example("""
 record Row(n:u8)
 variant Mixed(ok:u8, err:text)
@@ -308,9 +308,8 @@ fn text_case()->Mixed {Mixed.ok(0)}
 fn row_case()->Tagged {Tagged.other(0)}
 fn local()->bool {let m=Mixed.ok(0); m.is_ok}
 """)
-        for entry in ("text_case", "local"):
+        for entry in ("text_case", "row_case", "local"):
             self.assertIn("PROVED", self.command("prove", path, entry))
-        self.assertIn("unsupported proof type", self.command("prove", path, "row_case", code=3))
 
     def test_label_lengths_and_kernel_replay(self):
         path = ROOT / "examples/industry/label.sated"
@@ -362,7 +361,8 @@ fn parse(x:text)->u16 {x.to_u16}
         self.assertIn("PROVED only", self.command("prove", path, "only", "--witness", "yes"))
         self.assertIn("precondition failed in get", self.command("prove", path, "wrong", code=1))
         self.assertIn("inactive variant alternative err", self.command("prove", path, "inactive", code=1))
-        self.assertIn("INCONCLUSIVE", self.command("prove", path, "parse", code=3))
+        self.assertIn("text is not a canonical u16", self.command("prove", path, "parse", code=1))
+        self.assertIn("INCONCLUSIVE", self.command("prove", path, "parse", "--witness", "5", code=3))
         self.assertEqual(self.command("run", path, "same", "é", "e\u0301").strip(), "false")
 
     def test_text_literals_roundtrip_through_lean(self):
@@ -377,3 +377,88 @@ fn parse(x:text)->u16 {x.to_u16}
         replay = subprocess.run(["lean", "-t", "0", "-DwarningAsError=true", file.name],
                                 cwd=self.work, capture_output=True, text=True, timeout=30)
         self.assertEqual(replay.returncode, 0, replay.stdout + replay.stderr)
+
+    def test_modular_row_contract_and_native_replay(self):
+        path = ROOT / "examples/report.sated"
+        proof = self.command("prove", path, "read_row", "--witness", "José,260", "7", "--emit-lean")
+        binary = self.work / "read_row"
+        self.command("build", path, "read_row", "-o", binary)
+        cases = [
+            ("José,260", 7, {"ok": {"name": "José", "count": 260}}),
+            ("📦,0", 1, {"ok": {"name": "📦", "count": 0}}),
+            ("X,65535", 65535, {"ok": {"name": "X", "count": 65535}}),
+            ("missing", 0, {"err": {"row": 0, "field": "row", "code": "missing_comma"}}),
+            (",01", 9, {"err": {"row": 9, "field": "name", "code": "empty_name"}}),
+        ]
+        for line in ("X,65536", "X,01", "X,١", "X,1,2", "X,"):
+            cases.append((line, 42, {"err": {"row": 42, "field": "count", "code": "invalid_u16"}}))
+        for line, row, answer in cases:
+            with self.subTest(line=line):
+                self.assertEqual(json.loads(self.command("run", path, "read_row", line, str(row))), answer)
+                self.assertEqual(json.loads(subprocess.check_output([binary, line, str(row)])), answer)
+        # Check the emitted parser definitions independently against fixed, concrete results.
+        from sated.proof import lean_literal
+        checks = []
+        for s, sep, present, left, right in [
+                ("a📦b📦c", "📦", True, "a", "b📦c"), ("", ",", False, "", ""),
+                ("plain", ",", False, "plain", ""), (",", ",", True, "", "")]:
+            args = " ".join(map(lean_literal, (s, sep)))
+            rhs = ", ".join(map(lean_literal, (present, left, right)))
+            checks.append(f"example : SatedProof.splitText {args} = ({rhs}) := by decide")
+        for value, expected in [("0", 0), ("8", 8), ("65535", 65535), ("65536", None),
+                                ("00000", None), ("1,2", None), ("١", None), ("+4", None), ("", None)]:
+            rhs = "none" if expected is None else f"some {expected}"
+            checks.append(f"example : (SatedProof.decimalWord {lean_literal(value)}).map Fin.val = {rhs} := by decide")
+        file = self.work / "Row.lean"
+        file.write_text(proof + "\n".join(checks) + "\n", encoding="utf-8")
+        result = subprocess.run(["lean", "-t", "0", "-DwarningAsError=true", file.name], cwd=self.work,
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("SatedProof.all_inputs", result.stdout)
+
+    def test_record_witness_and_field_bounds(self):
+        path = self.example("""
+record Sample(code:u8, limit:u16, ready:bool, note:text)
+fn keep(s:Sample)->Sample ensures result == s; {Sample(s.code,s.limit,s.ready,s.note)}
+fn roundtrip(s:Sample)->bool ensures result; {
+    let r=keep(s);
+    r.code.u16 <= 255u16 && r.limit <= 65535u16 && r.ready == s.ready
+    && r.note.length <= r.note.byte_length && r.note.byte_length <= 65535u16
+}
+record Pair(a:u8,b:bool)
+fn pair(p:Pair)->Pair {p}
+""")
+        witness = '{"note":"é","ready":true,"limit":65535,"code":255}'
+        self.assertIn("PROVED roundtrip", self.command("prove", path, "roundtrip", "--witness", witness))
+        self.assertIn("checked record result", self.command("prove", path, "keep"))
+        self.assertEqual(json.loads(self.command("run", path, "keep", witness)), json.loads(witness))
+        self.assertIn("512 typed inputs", self.command("prove", path, "pair"))
+        for bad in ["null", "{}", '{"a":true,"b":false}', '{"a":256,"b":true}',
+                    '{"a":1,"b":true,"extra":0}', '{"a":1,"a":2,"b":false}', '{"a":0,"b":1}']:
+            with self.subTest(value=bad):
+                self.command("prove", path, "pair", "--witness", bad, code=2)
+
+    def test_record_faults_and_counterexamples(self):
+        path = ROOT / "examples/failures/wrong_error_row.sated"
+        self.assertIn("INCONCLUSIVE", self.command("prove", path, "check_count", "--witness", "5", "7", code=3))
+        detail = 'result={"err":{"row":1,"field":"count","code":"invalid_u16"}}'
+        self.assertIn(detail, self.command("prove", path, "check_count", "--witness", "65536", "42", code=1))
+        path = self.example("""
+record Pair(a:u8,b:u8)
+variant Either(left:Pair,right:Pair)
+fn bad(x:u8)->u8 { let p=Pair(0,x+1); p.a }
+fn unsafe(x:u8)->u8 { Either.right(Pair(x,0)).left.a }
+fn guarded(x:u8)->u8 { let p=Either.right(Pair(x,0)); if p.is_left {p.left.b} else {p.right.a} }
+fn same(x:u8)->bool ensures !result; {Either.left(Pair(0,x)) == Either.right(Pair(0,x))}
+fn swapped(x:u8,y:u8)->Pair ensures result == Pair(x,y); {Pair(y,x)}
+fn delim(x:text,d:text)->text requires d.length == 1u16; {x.before(d)}
+fn unguarded(x:text,d:text)->text {x.after(d)}
+""")
+        self.assertIn("PROVED", self.command("prove", path, "same"))
+        self.assertIn("PROVED", self.command("prove", path, "guarded"))
+        self.assertIn("u8 overflow", self.command("prove", path, "bad", "--witness", "255", code=1))
+        self.assertIn("inactive variant alternative left", self.command("prove", path, "unsafe", code=1))
+        self.assertIn('result={"a":2,"b":1}', self.command("prove", path, "swapped", "--witness", "1", "2", code=1))
+        self.assertIn("PROVED", self.command("prove", path, "delim", "--witness", "a📦b", "📦"))
+        self.assertIn("delimiter must be one Unicode scalar",
+                      self.command("prove", path, "unguarded", "--witness", "a", "xy", code=1))
