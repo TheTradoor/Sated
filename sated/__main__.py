@@ -98,6 +98,8 @@ def main(argv=None):
         ("verify", "enumerate a complete finite input domain"),
         ("prove", "prove a scalar, text, record or tagged-result contract using the pinned Lean toolchain"),
         ("compare", "compare admission and outputs across two complete input domains"),
+        ("emit-yul", "print strict Yul for a portable scalar entry"),
+        ("emit-abi", "print its Ethereum ABI or a typed TypeScript ABI binding"),
         ("emit-c", "write C99 for an executable to stdout"),
         ("build", "compile a native executable using cc"),
     ):
@@ -122,9 +124,11 @@ def main(argv=None):
         if name == "prove":
             sub.add_argument("--witness", nargs="*", metavar="VALUE", help="one admitted input tuple")
             sub.add_argument("--emit-lean", action="store_true", help="print the checked Lean proof")
+        if name == "emit-abi":
+            sub.add_argument("--typescript", action="store_true", help="export a literal ABI for typed clients")
         if name == "build":
             sub.add_argument("-o", "--output", required=True, type=Path)
-            sub.add_argument("--target", choices=("native", "sbpf"), default="native")
+            sub.add_argument("--target", choices=("native", "sbpf", "evm"), default="native")
             sub.add_argument("--platform-tools", type=Path, help="path to Anza platform-tools for sBPF")
     args = parser.parse_args(argv)
     if args.command == "init":
@@ -176,7 +180,21 @@ def main(argv=None):
             raise SatedError(f"unknown entry '{args.entry}'; available: {', '.join(entries)}")
         if args.command in ("verify", "compare") and args.max_cases < 1:
             raise SatedError("--max-cases must be positive")
-        if args.command == "compare":
+        if args.command == "build" and args.target == "evm":
+            from .evm import build_evm
+            build_evm(functions, entry, args.output)
+            print(f"Built {args.output}")
+        elif args.command in ("emit-abi", "emit-yul"):
+            from .evm import emit_yul, interface
+            from .portable_ir import lower_entry
+            program = lower_entry(functions, entry)
+            abi = interface(entry)
+            if args.command == "emit-yul":
+                sys.stdout.write(emit_yul(program, abi)[0])
+            else:
+                data = json.dumps(abi, indent=2)
+                print(f"export const abi = {data} as const;" if args.typescript else data)
+        elif args.command == "compare":
             if args.other not in entries:
                 raise SatedError(f"unknown entry '{args.other}'")
             print(compare(functions, entry, entries[args.other], args.max_cases))
