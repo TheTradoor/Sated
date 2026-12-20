@@ -131,7 +131,7 @@ fn step(x:u8,y:u8,active:bool)->u8
                         prop = "contract " + " ".join(map(display, (need, *args)))
                         if not holds:
                             prop = "¬ (" + prop + ")"
-                        declarations.append(f"example : {prop} := by unfold contract; decide")
+                        declarations.append(f"example : {prop} := by simp [contract] <;> decide")
         self.assertEqual(outcomes, {"admitted", "excluded", "fault"})
         source = self.work / "Boundaries.lean"
         source.write_text("\n".join([*declarations, "end SatedProof"]), encoding="utf-8")
