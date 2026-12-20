@@ -21,13 +21,16 @@ def uses_wide(functions):
                for fn in functions.values())
 
 
-WIDE_TYPES = """
+WIDE_SCALARS = """
 #include <stdint.h>
 __extension__ typedef unsigned __int128 SatedU128;
 static inline uint64_t sated_div_u64(uint64_t a, uint64_t b) { return a / b; }
 static inline uint64_t sated_rem_u64(uint64_t a, uint64_t b) { return a % b; }
-static inline SatedU128 sated_div_u128(SatedU128 a, SatedU128 b) { return a / b; }
 static inline SatedU128 sated_rem_u128(SatedU128 a, SatedU128 b) { return a % b; }
+"""
+
+WIDE_TYPES = WIDE_SCALARS + """
+static inline SatedU128 sated_div_u128(SatedU128 a, SatedU128 b) { return a / b; }
 """
 
 WIDE_IO = """

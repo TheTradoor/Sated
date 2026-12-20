@@ -7,7 +7,8 @@ import tempfile
 
 from .native import Emitter
 from .native_values import c_symbol, ctype, declarations
-from .native_wide import WIDE_TYPES
+from .native_wide import WIDE_SCALARS
+from .sbpf_division import WIDE_DIVISION
 from .runtime import CALL_BUDGET
 from .syntax import MAX_INTEGER, SatedError
 
@@ -77,7 +78,7 @@ def emit_sbpf(functions, entry):
         reachable[fn.name.text] = fn
 
     include_function(entry)
-    parts = [WIDE_TYPES, CONTEXT, declarations(types, printing=False)]
+    parts = [WIDE_SCALARS, WIDE_DIVISION, CONTEXT, declarations(types, printing=False)]
     for fn in reachable.values():
         if fn is entry:
             continue
@@ -159,31 +160,37 @@ def emit_sbpf(functions, entry):
     return "\n".join(parts)
 
 
+def link_sbpf(source, root, work, *, symbol_map=False):
+    """Link the tracing ELF with section headers and the stripped deployment ELF."""
+    llvm = root / "llvm"
+    clang = llvm / "bin/clang"
+    libs = list((root / "rust/lib/rustlib/sbpfv3-solana-solana/lib").glob("libcompiler_builtins-*.rlib"))
+    if not clang.is_file() or len(libs) != 1:
+        raise SatedError("sBPF build needs Anza platform-tools v1.57 via --platform-tools or SATED_PLATFORM_TOOLS")
+    (work / "program.c").write_text(source)
+    (work / "program.ld").write_text(LINKER_SCRIPT)
+    commands = [
+        [clang, "-target", "sbpfv3", "-mcpu=v3", "-O3", "-ffreestanding", "-fno-builtin",
+         "-fno-jump-tables", "-ffunction-sections", "-fdata-sections", "-c", "program.c", "-o", "program.o"],
+        [llvm / "bin/ld.lld", "--no-undefined", "-z", "notext", "-shared", "-Bsymbolic", "--entry",
+         "entrypoint", "-T", "program.ld", "--gc-sections", "--strip-all",
+         *(["-Map=link.map"] if symbol_map else []), "-L", llvm / "lib/sbpfv3",
+         "-o", "full.so", "program.o", "-lc", libs[0]],
+        [llvm / "bin/llvm-objcopy", "--strip-sections", "full.so", "program.so"],
+    ]
+    for command in commands:
+        result = subprocess.run(command, cwd=work)
+        if result.returncode:
+            raise SatedError(f"{command[0].name} failed (exit {result.returncode})")
+
+
 def build_sbpf(functions, entry, output, platform):
     if any(output.resolve() == source or (output.exists() and output.samefile(source))
            for source in functions.sources):
         raise SatedError("choose an output different from the source file")
     source = emit_sbpf(functions, entry)
     root = Path(platform or os.environ.get("SATED_PLATFORM_TOOLS", "")).resolve()
-    llvm = root / "llvm"
-    clang = llvm / "bin/clang"
-    libs = list((root / "rust/lib/rustlib/sbpfv3-solana-solana/lib").glob("libcompiler_builtins-*.rlib"))
-    if not clang.is_file() or len(libs) != 1:
-        raise SatedError("sBPF build needs Anza platform-tools v1.57 via --platform-tools or SATED_PLATFORM_TOOLS")
     with tempfile.TemporaryDirectory(prefix=".sated-sbpf-", dir=output.parent) as tmp:
         work = Path(tmp).resolve()
-        (work / "program.c").write_text(source)
-        (work / "program.ld").write_text(LINKER_SCRIPT)
-        commands = [
-            [clang, "-target", "sbpfv3", "-mcpu=v3", "-O3", "-ffreestanding", "-fno-builtin",
-             "-fno-jump-tables", "-ffunction-sections", "-fdata-sections", "-c", "program.c", "-o", "program.o"],
-            [llvm / "bin/ld.lld", "--no-undefined", "-z", "notext", "-shared", "-Bsymbolic", "--entry",
-             "entrypoint", "-T", "program.ld", "--gc-sections", "--strip-all", "-L", llvm / "lib/sbpfv3",
-             "-o", "full.so", "program.o", "-lc", libs[0]],
-            [llvm / "bin/llvm-objcopy", "--strip-sections", "full.so", "program.so"],
-        ]
-        for command in commands:
-            result = subprocess.run(command, cwd=work)
-            if result.returncode:
-                raise SatedError(f"{command[0].name} failed (exit {result.returncode})")
+        link_sbpf(source, root, work)
         os.replace(work / "program.so", output)
