@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "primary": "tests/release_cases.csv",
+  "holdout": "tests/funded/holdout.csv",
+  "amounts": {"forward": 250000, "reverse": 250000, "minimal": 1, "large": 999983},
+  "invalid_open": ["zero_amount", "same_approvers", "payee_is_approver"],
+  "expected": "Each group starts with a new escrow. Each row gives the post-transaction state and cumulative payout count. Escrow = amount * (1 - paid). Beneficiary gain = amount * paid, net of transaction fees. A rejected batch restores all application state and funds.",
+  "measurement": "Report all rows, all outcomes, deployable bytes, separate setup and approval costs. Compare generated and handwritten Move inside the same Aptos VM. In CosmWasm compare generated Rust with match, state-first, and bit-mask Rust on the same host and asset. Pick the lowest total gas across the primary corpus among the three Rust ports; break ties by module bytes then name. Freeze that selection before scoring the holdout. Never combine gas units across runtimes.",
+  "developer_tasks": ["port_existing_policy", "add_post_approval_state_restriction"],
+  "change_task": "Permit only the designated first role to start. Keep configured identities, second approval and fund settlement unchanged. Compare edits and all 1024 typed policy inputs against an independent oracle."
+}
