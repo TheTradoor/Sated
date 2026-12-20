@@ -2,11 +2,11 @@
 
 **Specification, Analysis, Testing, Execution, and Diagnostics**
 
-Language preview candidate · 0.1.0-alpha.13
+Language preview candidate · 0.1.0-alpha.14
 
 In English, *sated* means fully satisfied. In Sated, a function contract describes what a successful call must satisfy.
 
-Write a rule next to the function that implements it. Run it on one input, check every input of a small type, prove a scalar contract with Lean, or compare two implementations and get the first value where they disagree.
+Write a rule next to the function that implements it. Run it on one input, check every input of a small type, prove a contract with Lean, or compare two implementations and get the first value where they disagree.
 
 Sated source lives in `.sated` files. This kit includes the language grammar, type checker, interpreter, finite-domain verifier, equivalence checker, and a compiler that emits C99. The tools are written in Python. Programs use Sated syntax. The native executable runs on its own after compilation.
 
@@ -51,6 +51,24 @@ sated prove examples/failures/unguarded_cancel.sated cancel --witness 255 true
 
 The first command proves the contract over all 512 typed inputs. The second counts 511 admitted and one excluded. With 255 open seats and no booking, cancellation leaves the count at 255 and never calls the helper. The last command deliberately drops the caller's guard. It exits 1 and identifies the failed precondition in `return_seat`. With a passing witness, that broken caller still cannot earn a proof.
 
+## Prove both sides of a stock reservation
+
+An order for the last four units succeeds with `{"ok":0}`. An order for six units when four are available returns `{"err":2}`. In [stock.sated](examples/industry/stock.sated), `reserve` promises the right tag and the exact number in it. Its caller, `backorder`, checks the tag before reading the shortage.
+
+```sh
+sated prove examples/industry/stock.sated reserve --witness 4 4
+sated prove examples/industry/stock.sated backorder --witness 4 6
+```
+
+Each proof covers all 4,294,967,296 pairs of 16-bit quantities. To see what a failure looks like, try either of these:
+
+```sh
+sated prove examples/failures/reservation_boundary.sated reserve --witness 4 4
+sated prove examples/failures/inactive_reservation.sated remaining --witness 4 6
+```
+
+The first reports the wrong tag at exact stock, `{"err":0}`. The second points to the caller reading `.ok` on an `err` result. Both exit 1.
+
 ## Try it on a real rule
 
 From the repository root, run `sated test examples/industry` to exercise two small apps on both backends. [Stock reservations](examples/industry/stock.sated) return the remaining stock or a typed shortage. [Batch inspection](examples/industry/inspection.sated) checks whether a measurement falls inside an inclusive tolerance band. The suites cover exact stock, an empty bin, both tolerance boundaries and a reversed range.
@@ -88,7 +106,7 @@ The starter includes `src/main.sated`, `tests/main.satedtest`, and a README that
 
 ## Run Sated from any project folder
 
-The source ZIP includes `sated.pyz`, a single-file CLI. The local release gate also writes this file separately as `Sated-0.1.0-alpha.13.pyz`. Keep the file anywhere and pass it to Python 3.12 or 3.13. The interpreter and verifier need only Python’s standard library. A native build also needs a C99 compiler named `cc`.
+The source ZIP includes `sated.pyz`, a single-file CLI. The local release gate also writes this file separately as `Sated-0.1.0-alpha.14.pyz`. Keep the file anywhere and pass it to Python 3.12 or 3.13. The interpreter and verifier need only Python’s standard library. A native build also needs a C99 compiler named `cc`.
 
 From the extracted ZIP, try the included workday calculator:
 
