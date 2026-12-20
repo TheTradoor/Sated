@@ -14,9 +14,10 @@ fi
 cd "$root"
 export SATED_VOUCHER_KERNEL="$out/transition.rs"
 python -m sated emit-rust examples/portable/voucher.sated transition --stateful > "$SATED_VOUCHER_KERNEL"
-for port in rust sated; do
+for port in rust rust-factored sated; do
     features=()
     if [[ $port == sated ]]; then features=(--features sated); fi
+    if [[ $port == rust-factored ]]; then features=(--features rust-factored); fi
     CARGO_TARGET_DIR="$out/contract-target" RUSTFLAGS="-Ctarget-cpu=mvp -Clink-arg=--import-undefined" \
         cargo build --locked --release --target wasm32-unknown-unknown \
         --manifest-path tests/cosmwasm/contract/Cargo.toml "${features[@]}"
@@ -36,3 +37,15 @@ for port in rust sated; do
             "$out/$artifact.wasm" tests/voucher_cases.csv > "$out/$artifact.json"
     done
 done
+
+python tools/score_cosmwasm.py "$out" "${profiles[@]}" > "$out/score.json"
+
+export SATED_RELEASE_KERNEL="$out/release.rs"
+python -m sated emit-rust examples/portable/release.sated approve --stateful > "$SATED_RELEASE_KERNEL"
+CARGO_TARGET_DIR="$out/contract-target" RUSTFLAGS="-Ctarget-cpu=mvp -Clink-arg=--import-undefined" \
+    cargo build --locked --release --target wasm32-unknown-unknown \
+    --manifest-path tests/cosmwasm/contract/Cargo.toml --features release-kernel --example two_approvals
+wasm-opt --enable-bulk-memory --llvm-memory-copy-fill-lowering -Oz \
+    "$out/contract-target/wasm32-unknown-unknown/release/examples/two_approvals.wasm" -o "$out/two-approvals.wasm"
+cargo run --locked --manifest-path tests/cosmwasm/replay/Cargo.toml --bin release -- \
+    "$out/two-approvals.wasm" tests/release_cases.csv > "$out/two-approvals.json"

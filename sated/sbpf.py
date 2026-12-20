@@ -152,11 +152,6 @@ def emit_sbpf(functions, entry):
     first = size_at + 1
     words = sum(map(width, inputs))
     pid = first + words
-    lines = ["uint64_t entrypoint(uint64_t *buf) {",
-             "  const unsigned char *bytes = (const unsigned char *)buf;",
-             f"  if (buf[0] != 1 || bytes[8] != 255 || !bytes[10] || buf[11] != {8*out_words}) return 1;",
-             f"  if (buf[{size_at}] != {8*words}) return 1;",
-             f"  for (int j = 0; j < 4; ++j) if (buf[6+j] != buf[{pid}+j]) return 1;"]
     args = ["&ctx"]
     offset = first
     word_at = {}
@@ -208,6 +203,14 @@ def emit_sbpf(functions, entry):
             if word and rhs.ty == "u64":
                 condition = f"{word} == UINT64_C({int(rhs.at.text.partition('u')[0])})"
     plan = bounded_arms(entry, word_at)
+    # A Solana loader serializes flags as 0/1. A packed test of duplicate
+    # marker and writable byte costs less in a large bounded dispatcher.
+    metadata = ("(buf[1] & UINT64_C(0x00ff00ff)) != UINT64_C(0x000100ff)" if plan else
+                "((const unsigned char *)buf)[8] != 255 || !((const unsigned char *)buf)[10]")
+    lines = ["uint64_t entrypoint(uint64_t *buf) {",
+             f"  if (buf[0] != 1 || {metadata} || buf[11] != {8*out_words}) return 1;",
+             f"  if (buf[{size_at}] != {8*words}) return 1;",
+             f"  for (int j = 0; j < 4; ++j) if (buf[6+j] != buf[{pid}+j]) return 1;"]
     if plan:
         parts.insert(0, "#define SATED_SHARED_RATIOS 1")
         word, hot, arms = plan
@@ -221,8 +224,8 @@ def emit_sbpf(functions, entry):
                 emit_path(names[key], arm, "always_inline" if inline else "noinline,minsize", admitted=True)
             if tag != hot:
                 cold.append((tag, names[key]))
-        parts.append("static __attribute__((noinline)) uint64_t sated_dispatch_rest(uint64_t *buf) {\n  "
-                     + balanced_cases(word, cold) + "\n}")
+        parts.append("static __attribute__((always_inline)) inline uint64_t sated_dispatch_rest(uint64_t *buf) {\n  "
+                     + balanced_cases(word, cold, hot) + "\n}")
         lines.append(f"  if ({word} == UINT64_C({hot})) return {names[id(arms[hot])]}(buf);")
         lines.append("  return sated_dispatch_rest(buf);")
     elif condition:

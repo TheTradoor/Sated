@@ -38,8 +38,8 @@ def main():
         if base_id[0] != "rootbit" or candidate_id[0] != "c":
             raise ValueError("unexpected harness slot")
         ops = {op: compare(candidate[op], base[op]) for op in base}
-        if set(candidate["10"]) != {54} or set(base["10"]) != {68}:
-            raise ValueError("vault must use exactly 54 CU for Sated and 68 CU for Rootbit on every case")
+        if max(candidate["10"]) > 54 or set(base["10"]) != {68}:
+            raise ValueError("vault must stay at or below 54 CU for Sated and at exactly 68 CU for pinned Rootbit")
         if sum(candidate["5"]) >= sum(base["5"]):
             raise ValueError("add_liquidity must beat the matched Rootbit mean on both corpora")
         # The pinned generator alternates application draws (even case IDs)

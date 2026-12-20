@@ -42,7 +42,9 @@ def two_arm_policy(cases, types, returns):
         allowed = f"if {selector} {{ {guard(yes)} }} else {{ {guard(no)} }}"
         result = select(cases[yes], cases[no], returns)
         expected = select(yes[state], no[state], "u8")
-        return f"    if x{state} == ({expected}) && ({allowed}) {{ Ok({result}) }} else {{ Err(1) }}"
+        # Authorize first so an adapter that resolves the action-specific role
+        # once can discard the inactive role before testing the stored state.
+        return f"    if !(({allowed}) && (x{state} == ({expected}))) {{ return Err(1); }}\n    Ok({result})"
     return None
 
 

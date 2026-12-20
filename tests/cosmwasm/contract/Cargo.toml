@@ -9,6 +9,8 @@ crate-type = ["cdylib"]
 
 [features]
 sated = []
+rust-factored = []
+release-kernel = []
 
 [dependencies]
 cosmwasm-std = "=2.3.2"
@@ -21,3 +23,8 @@ panic = "abort"
 overflow-checks = true
 codegen-units = 1
 strip = true
+
+[[example]]
+name = "two_approvals"
+required-features = ["release-kernel"]
+crate-type = ["cdylib"]

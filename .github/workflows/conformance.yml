@@ -46,6 +46,11 @@ jobs:
           sated run src/main.sated double 21
           sated test
 
+      - name: Verify two-approval source contracts and trace invariant
+        run: |
+          python -m sated prove examples/portable/release.sated approve --witness 0 true false --json
+          lean formal/TwoApprovals.lean
+
       - name: Run the full release checks
         run: python tools/release.py --output-dir "$RUNNER_TEMP/sated-release"
 
@@ -86,15 +91,21 @@ jobs:
       - name: Check finance decisions, rejection behavior and wide arithmetic
         env:
           RUSTUP_TOOLCHAIN: 1.100.1
-        run: bash tools/test_sbpf.sh .sbpf-ci/rootbit .sbpf-ci/oracle "$RUNNER_TEMP/platform-tools" "$RUNNER_TEMP/finance"
+        run: |
+          bash tools/test_sbpf.sh .sbpf-ci/rootbit .sbpf-ci/oracle "$RUNNER_TEMP/platform-tools" "$RUNNER_TEMP/finance"
+          echo "834a3083af64bd527182193ca1b01581dc4b216250a6c2bda515eb09c42ed816  $RUNNER_TEMP/finance/bin/c/full.so" | sha256sum -c -
+          python tools/replay_finance_holdouts.py .sbpf-ci/rootbit .sbpf-ci/oracle "$RUNNER_TEMP/finance/bin" "$RUNNER_TEMP/finance/holdouts"
       - name: Save binaries, paired measurements and report
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sated-sbpf-finance
           path: |
+            ${{ runner.temp }}/finance/release.log
+            ${{ runner.temp }}/finance/release.so
             ${{ runner.temp }}/finance/voucher*.log
             ${{ runner.temp }}/finance/voucher*.so
             ${{ runner.temp }}/finance/report.json
+            ${{ runner.temp }}/finance/holdouts/*/report.json
             ${{ runner.temp }}/finance/wide.log
             ${{ runner.temp }}/finance/division.log
             ${{ runner.temp }}/finance/fixed-scale-proof.json
@@ -132,6 +143,8 @@ jobs:
           PATH="$RUNNER_TEMP/huff/node_modules/.bin:$PATH" TS_NODE_COMPILER_OPTIONS='{"module":"CommonJS","moduleResolution":"node"}' \
             python tools/compare_reserve_evm.py > "$RUNNER_TEMP/reserve-comparison.json"
           python tools/check_evm.py > "$RUNNER_TEMP/evm-report.json"
+          python tools/build_release.py --target evm -o "$RUNNER_TEMP/two-approvals.json"
+          python tools/check_release_evm.py "$RUNNER_TEMP/two-approvals.json" > "$RUNNER_TEMP/two-approvals-replay.json"
           cat "$RUNNER_TEMP/evm-report.json"
       - name: Type-check and run the generated binding
         run: |
@@ -146,6 +159,7 @@ jobs:
         with:
           name: sated-evm-replay
           path: |
+            ${{ runner.temp }}/two-approvals*.json
             ${{ runner.temp }}/evm-report.json
             ${{ runner.temp }}/voucher-comparison.json
             ${{ runner.temp }}/reserve-comparison.json

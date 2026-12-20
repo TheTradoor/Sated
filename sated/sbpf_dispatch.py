@@ -89,12 +89,17 @@ def bounded_arms(entry, word_at):
     return word, hot, arms
 
 
-def balanced_cases(word, cases):
-    """At each leaf check exact equality, including the ends of the admitted range."""
+def balanced_cases(word, cases, hot, low=0, high=(1 << 64) - 1):
+    """Emit equality guards only where a preceding comparison leaves a second possible tag."""
     if len(cases) == 1:
         tag, name = cases[0]
-        return f"if ({word} == UINT64_C({tag})) return {name}(buf); return 1;"
+        # The caller has already dispatched the hot tag. Values outside the
+        # entry's declared bounds still require an explicit rejection here.
+        only = low == high == tag or (high == low + 1 and {low, high} == {tag, hot})
+        guard = "" if only else f"if ({word} != UINT64_C({tag})) return 1; "
+        return f"{guard}return {name}(buf);"
     middle = len(cases) // 2
     pivot = cases[middle - 1][0]
-    return (f"if ({word} <= UINT64_C({pivot})) {{ {balanced_cases(word, cases[:middle])} }} "
-            f"else {{ {balanced_cases(word, cases[middle:])} }}")
+    left = balanced_cases(word, cases[:middle], hot, low, pivot)
+    right = balanced_cases(word, cases[middle:], hot, pivot + 1, high)
+    return f"if ({word} <= UINT64_C({pivot})) {{ {left} }} else {{ {right} }}"

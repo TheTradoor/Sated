@@ -34,18 +34,30 @@ pub fn execute(deps: DepsMut, _: Env, info: MessageInfo, action: Action) -> StdR
     };
     let key = key(&id)?;
     let mut r = read(deps.as_ref(), &key)?;
-    let issuer = deps.storage.get(b"issuer").ok_or_else(|| StdError::generic_err("missing issuer"))?;
-    let authorized = issuer == info.sender.as_bytes();
-    let owns = info.sender.as_str() == r.holder;
+    // Issue uses the stored issuer. Redeem uses the holder of this voucher.
+    // The shared policy's inactive role is a don't-care, exhaustively tested.
+    let actor = info.sender.as_bytes();
+    let eligible = if holder.is_some() {
+        deps.storage.get(b"issuer").ok_or_else(|| StdError::generic_err("missing issuer"))?.as_slice() == actor
+    } else {
+        r.holder.as_bytes() == actor
+    };
     #[cfg(feature="sated")]
-    let Ok(state) = policy::sated_rule(r.state, holder.is_some(), authorized, owns) else {
+    let Ok(state) = policy::sated_rule(r.state, holder.is_some(), eligible, eligible) else {
         return Err(StdError::generic_err("invalid transition"));
     };
-    #[cfg(not(feature="sated"))]
-    let state = match (r.state,holder.is_some()) {
-        (0,true) if authorized => 1,
-        (1,false) if owns => 2,
+    #[cfg(all(not(feature="sated"), not(feature="rust-factored")))]
+    let state = match (r.state, holder.is_some()) {
+        (0,true) if eligible => 1,
+        (1,false) if eligible => 2,
         _ => return Err(StdError::generic_err("invalid transition")),
+    };
+    #[cfg(all(not(feature="sated"), feature="rust-factored"))]
+    let state = {
+        if !eligible || r.state != u8::from(holder.is_none()) {
+            return Err(StdError::generic_err("invalid transition"));
+        }
+        r.state + 1
     };
     if let Some(holder)=holder {r.holder=holder;}
     r.state=state;

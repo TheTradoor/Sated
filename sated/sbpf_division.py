@@ -33,10 +33,12 @@ static __attribute__((always_inline)) inline uint64_t sated_checked_word_product
 // columns carry into the high word; the ordinary word product supplies lo.
 static __attribute__((always_inline)) inline SatedU128 sated_word_product_inline(uint64_t a, uint64_t b) {
     uint64_t al = (uint32_t)a, bl = (uint32_t)b, ah = a >> 32, bh = b >> 32;
-    uint64_t middle = ah * bl + ((al * bl) >> 32);
-    // Keep LLVM from rebuilding this word sequence as a call to __multi3.
-    __asm__("" : "+r"(middle));
-    uint64_t high = ah * bh + (middle >> 32) + ((al * bh + (uint32_t)middle) >> 32);
+    uint64_t partial = al * bh + ((al * bl) >> 32);
+    // Keep the native word operations visible to LLVM. When a fits 32 bits
+    // the first carry supplies the entire high half.
+    __asm__("" : "+r"(partial));
+    uint64_t high = partial >> 32;
+    if (ah) high = ah * bh + high + ((ah * bl + (uint32_t)partial) >> 32);
     return ((SatedU128)high << 64) | (a * b);
 }
 

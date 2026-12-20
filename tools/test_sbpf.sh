@@ -16,8 +16,10 @@ cp -R "$baseline/suite/harness/src/." "$out/harness/src/"
 cp "$root/tests/sbpf_accounts.rs" "$out/harness/src/bin/sated_accounts.rs"
 cp "$root/tests/sbpf_voucher.rs" "$out/harness/src/bin/sated_voucher.rs"
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$out/target}
-cargo build --release --locked --manifest-path "$out/harness/Cargo.toml" --bin decisions --bin wide --bin sated_accounts --bin sated_voucher
+cp "$root/tests/sbpf_release.rs" "$out/harness/src/bin/sated_release.rs"
+cargo build --release --locked --manifest-path "$out/harness/Cargo.toml" --bin decisions --bin wide --bin sated_accounts --bin sated_voucher --bin sated_release
 cd "$root"
+"$CARGO_TARGET_DIR/release/sated_release" "$root/tools/build_release.py" "$out/release.so" "$root/tests/release_cases.csv" | tee "$out/release.log"
 "$CARGO_TARGET_DIR/release/sated_voucher" "$root/tools/build_voucher.py" "$out/voucher.so" "$root/tests/voucher_cases.csv" | tee "$out/voucher.log"
 for port in native pin; do
     "$CARGO_TARGET_DIR/release/sated_voucher" "$root/tools/build_voucher_baseline.py" "$out/voucher-$port.so" "$root/tests/voucher_cases.csv" "$port" | tee "$out/voucher-$port.log"
