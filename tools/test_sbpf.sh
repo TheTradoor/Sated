@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Rebuild each dispatcher and run exactly the locked upstream VM and its wide-word oracle.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+baseline=$(realpath "${1:?Rootbit checkout}")
+oracle=$(realpath "${2:?lean-rattle checkout}")
+export SATED_PLATFORM_TOOLS
+SATED_PLATFORM_TOOLS=$(realpath "${3:?Anza platform-tools v1.57}")
+mkdir -p "${4:?output directory}"
+out=$(realpath "$4")
+test "$(git -C "$baseline" rev-parse HEAD)" = d628b6d3c8772499547fdf7df4c02d4a55c21a1f
+test "$(git -C "$oracle" rev-parse HEAD)" = d9db05979dbe443e50ad96aaa45c0f5a1b36365a
+mkdir -p "$out"/{bin/c,bin/rootbit,wide,harness/src,development}
+cp "$baseline"/suite/harness/{Cargo.toml,Cargo.lock} "$out/harness/"
+cp -R "$baseline/suite/harness/src/." "$out/harness/src/"
+cp "$root/tests/sbpf_accounts.rs" "$out/harness/src/bin/sated_accounts.rs"
+export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$out/target}
+cargo build --release --locked --manifest-path "$out/harness/Cargo.toml" --bin decisions --bin wide --bin sated_accounts
+cd "$root"
+python -m sated build examples/solana/finance.sated dispatch --target sbpf -o "$out/bin/c/full.so"
+python "$baseline/rootbit.py" --compact-errors "$baseline/compare/full.root" -o "$out/bin/rootbit/full.so"
+for op in add sub mul div rem muldiv muldiv_up muldiv_strict pow_scaled; do
+    python -m sated build examples/solana/words.sated "$op" --target sbpf -o "$out/wide/$op.so"
+done
+(cd "$out/wide" && "$CARGO_TARGET_DIR/release/wide") | tee "$out/wide.log"
+cd "$out"
+python "$root/tools/sbpf_edges.py" "$oracle" > edges.csv
+for impl in c rootbit; do
+    "$CARGO_TARGET_DIR/release/sated_accounts" "bin/$impl/full.so" edges.csv
+done
+python "$baseline/compare/full.py" "$oracle" > full.csv
+echo "8beb6f126bbaf3a515ae319af1f960999f9432c462590899eccfab8c0921f176  full.csv" | sha256sum -c -
+python "$baseline/compare/full.py" "$oracle" --development > development/full.csv
+ln -sfn ../bin development/bin
+for batch in . development; do
+    for impl in c rootbit; do
+        (cd "$batch" && "$CARGO_TARGET_DIR/release/decisions" --full "$impl" > "$impl.csv")
+    done
+done
+python "$root/tools/sbpf_score.py" "$baseline" "$out" | tee report.json

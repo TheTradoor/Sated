@@ -35,7 +35,7 @@ def source_files():
              ROOT / ".gitignore", ROOT / ".github/workflows/conformance.yml"]
     paths.extend(ROOT / "sated" / "starter" / Path(name).name for name in STARTER_PATHS)
     for folder, extension in (("sated", "*.py"), ("tools", "*.py"), ("tests", "*.py"),
-                              ("tests", "*.satedtest"), ("docs", "*.md"), ("examples", "*.sated"),
+                              ("tests", "*.satedtest"), ("tests", "*.rs"), ("tools", "*.sh"), ("docs", "*.md"), ("examples", "*.sated"),
                               ("examples", "*.satedtest"), ("formal", "*.lean"), ("formal", "*.sated")):
         paths.extend((ROOT / folder).rglob(extension))
     return {p.relative_to(ROOT).as_posix(): p.read_bytes() for p in sorted(paths)}
