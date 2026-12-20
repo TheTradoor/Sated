@@ -10,7 +10,7 @@ Write a rule next to the function that implements it. Run it on one input, check
 
 Sated source lives in `.sated` files. This kit includes the language grammar, type checker, interpreter, finite-domain verifier, equivalence checker, and compilers for host executables, Solana sBPF v3, standalone scalar WebAssembly and pure Ethereum contracts. The tools are written in Python. Programs use Sated syntax. The native executable runs on its own after compilation.
 
-Build the 14-operation finance example with `sated build examples/solana/finance.sated dispatch --target sbpf -o finance.so`. The vault path uses 54 CU in the pinned LiteSVM replay. Across all 14 operations the dispatcher averages 205.772 CU against Rootbit’s 238.478 on release and 205.825 against 238.360 on development. Fee schedules average 381.430 CU against Rootbit’s 471.424 on release, and adding liquidity has a P95 of 452 CU across the 5,000 full-width release inputs. See the [toolchain setup, measurements and replay commands](docs/sbpf.md).
+Build the 14-operation finance example with `sated build examples/solana/finance.sated dispatch --target sbpf -o finance.so`. The vault path uses 54 CU in the pinned LiteSVM replay. Across all 14 operations the dispatcher averages 174.904 CU against Rootbit’s 238.478 on release and 174.815 against 238.360 on development. Fee schedules average 271.735 CU against Rootbit’s 471.424 on release. Full-width release liquidity has P95 449 CU on 5,000 inputs. See the [toolchain setup, measurements and replay commands](docs/sbpf.md).
 
 Read the [cross-target benchmark and reproduction guide](docs/comparison.md) for signed Solana vouchers, Solidity, Vyper, Yul, Huff, CosmWasm and the cross-language inspection task.
 

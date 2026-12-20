@@ -48,6 +48,7 @@ SATED
     "$CARGO_TARGET_DIR/release/sated_accounts" wide/fixed.so --fixed "$scale" "$out/fixed-scale-vm.csv"
 done
 python "$root/tools/check_formal.py" --fixed-scale-vm "$out/fixed-scale-vm.csv" | tee fixed-scale-proof.json
+bash "$root/tools/test_compact_ratios.sh" "$out"
 python "$root/tools/sbpf_edges.py" "$oracle" > edges.csv
 for impl in c rootbit; do
     "$CARGO_TARGET_DIR/release/sated_accounts" "bin/$impl/full.so" edges.csv

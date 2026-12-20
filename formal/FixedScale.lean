@@ -520,4 +520,32 @@ theorem floor_bounds (a b bias d : Fin word) (q : Nat) (accepted : mulDiv a b bi
     subst q
     exact ⟨Nat.div_mul_le_self .., by rw [← Nat.mod_eq_sub_div_mul]; exact Nat.mod_lt _ hd⟩
 
+/-- Exact numerator used when fusing a strict quote after the two zero checks. -/
+theorem strict_numerator (a b : Nat) (ha : 0 < a) (hb : 0 < b) :
+    (a-1)*b + (b-1) = a*b-1 := by
+  obtain ⟨x, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt ha)
+  obtain ⟨y, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt hb)
+  simp [Nat.succ_mul]
+  omega
+
+/-- Splitting the first factor at the denominator preserves the biased quotient. -/
+theorem small_ratio (a b bias d : Nat) (hd : 0 < d) :
+    (a*b+bias)/d = (a/d)*b + ((a%d)*b+bias)/d := by
+  have split : a*b+bias = d*((a/d)*b) + ((a%d)*b+bias) := by
+    conv => lhs; rw [← Nat.mod_add_div a d]
+    simp only [Nat.add_mul]
+    ac_rfl
+  rw [split, Nat.mul_add_div hd]
+
+/-- The two base-r digits of each operand give the quotient at scale r squared. -/
+theorem decimal_ratio (ah al bh bl r : Nat) (hr : 0 < r) :
+    ((ah*r+al)*(bh*r+bl))/(r*r) =
+      ah*bh + (ah*bl+bh*al+(al*bl)/r)/r := by
+  have expand : (ah*r+al)*(bh*r+bl) =
+      r*(r*(ah*bh)+(ah*bl+bh*al)) + al*bl := by
+    simp only [Nat.add_mul, Nat.mul_add]
+    ac_rfl
+  rw [expand, ← Nat.div_div_eq_div_mul, Nat.mul_add_div hr]
+  rw [Nat.add_assoc, Nat.mul_add_div hr]
+
 end Sated.FixedScale

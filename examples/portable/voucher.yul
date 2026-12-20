@@ -16,9 +16,11 @@ object "Sated" {
                 if iszero(eq(calldatasize(), 68)) { revert(0, 0) }
                 let holder := calldataload(36)
                 if or(iszero(holder), shr(160, holder)) { revert(0, 0) }
+                let authorized := eq(caller(), sload(0))
+                $issue_preflight
                 let slot := voucherSlot(calldataload(4))
                 let current := sload(slot)
-                let next := $transition(shr(160, current), 1, eq(caller(), sload(0)), 0)
+                let next := $transition(shr(160, current), 1, authorized, 0)
                 sstore(slot, or(shl(160, next), holder))
                 stop()
             }

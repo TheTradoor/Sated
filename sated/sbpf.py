@@ -8,6 +8,7 @@ import tempfile
 from .native import Emitter
 from .native_values import c_symbol, ctype, declarations
 from .native_wide import WIDE_SCALARS
+from .sbpf_dispatch import balanced_cases, bounded_arms, fits_call_budget, small_arm
 from .sbpf_division import WIDE_DIVISION
 from .runtime import CALL_BUDGET
 from .syntax import MAX_INTEGER, SatedError
@@ -51,7 +52,12 @@ def word_muldiv_operands(node):
     if not widened_word(divisor):
         return None
     bias = None
-    if product.kind == "binary" and product.at.text == "+":
+    strict = product.kind == "binary" and product.at.text == "-"
+    if strict:
+        product, decrement = product.children
+        if decrement.kind != "literal" or decrement.at.text != "1u128":
+            return None
+    if not strict and product.kind == "binary" and product.at.text == "+":
         product, addend = product.children
         if not widened_word(addend):
             return None
@@ -59,7 +65,7 @@ def word_muldiv_operands(node):
     if product.kind != "binary" or product.at.text != "*" or not all(map(widened_word, product.children)):
         return None
     a, b = product.children
-    return a.children[0], b.children[0], bias, divisor.children[0]
+    return a.children[0], b.children[0], bias, divisor.children[0], strict
 
 
 class SbpfEmitter(Emitter):
@@ -73,9 +79,14 @@ class SbpfEmitter(Emitter):
         if operands is None:
             return super().expr(node)
         # Evaluate each source operand in order, including any calls and faults.
-        a, b, bias, d = operands
+        a, b, bias, d, strict = operands
         left, right = self.expr(a), self.expr(b)
         addend = self.expr(bias) if bias is not None else "0"
+        if strict:
+            # a*b-1 = (a-1)*b + (b-1) for nonzero factors. Preserve the
+            # subtraction fault before evaluating the source divisor.
+            self.fail(f"!{left} || !{right}", node.at, "u128 underflow")
+            left, addend = f"({left} - 1)", f"({right} - 1)"
         divisor = self.expr(d)
         result = self.temp(f"sated_muldiv_word({left}, {right}, {addend}, {divisor}, &ctx->status)", "u64")
         self.write(f"if (ctx->status) return {self.zero};")
@@ -124,11 +135,12 @@ def emit_sbpf(functions, entry):
         reachable[fn.name.text] = fn
 
     include_function(entry)
+    metered = not fits_call_budget(functions, entry)
     parts = [WIDE_SCALARS, WIDE_DIVISION, CONTEXT, declarations(types, printing=False)]
     for fn in reachable.values():
         if fn is entry:
             continue
-        parts.append("static __attribute__((always_inline)) inline " + SbpfEmitter(types, fn.returns).function(fn))
+        parts.append("static __attribute__((always_inline)) inline " + SbpfEmitter(types, fn.returns, metered=metered).function(fn))
 
     # Solana's aligned loader ABI reserves 10,240 growth bytes after account data.
     # The validated lengths below make all following offsets independent of instruction contents.
@@ -161,10 +173,11 @@ def emit_sbpf(functions, entry):
             values.append(value)
         args.append(values[0] if fields[0][0] is None else f"({ctype(ty)}){{{', '.join(values)}}}")
 
-    def emit_path(name, body, attribute):
+    def emit_path(name, body, attribute, *, admitted=False):
         # Keep all Sated contracts, local evaluation and budget accounting in each path.
-        path = replace(entry, name=replace(entry.name, text="::" + name), body=body)
-        parts.append("static __attribute__((always_inline)) inline " + SbpfEmitter(types, path.returns).function(path))
+        path = replace(entry, name=replace(entry.name, text="::" + name), body=body,
+                       requires=() if admitted else entry.requires)
+        parts.append("static __attribute__((always_inline)) inline " + SbpfEmitter(types, path.returns, metered=metered).function(path))
         code = [f"static __attribute__(({attribute})) uint64_t {name}(uint64_t *buf) {{",
                 f"  SatedContext ctx = {{.remaining = {CALL_BUDGET}}};",
                 f"  {ctype(path.returns)} result = sated_fn_{c_symbol(path.name.text)}({', '.join(args)});",
@@ -194,7 +207,25 @@ def emit_sbpf(functions, entry):
                 word = None
             if word and rhs.ty == "u64":
                 condition = f"{word} == UINT64_C({int(rhs.at.text.partition('u')[0])})"
-    if condition:
+    plan = bounded_arms(entry, word_at)
+    if plan:
+        parts.insert(0, "#define SATED_SHARED_RATIOS 1")
+        word, hot, arms = plan
+        names = {}
+        cold = []
+        for tag, arm in arms.items():
+            key = id(arm)
+            if key not in names:
+                names[key] = f"sated_arm_{tag}"
+                inline = arm is arms[hot] or small_arm(functions[arm.at.text])
+                emit_path(names[key], arm, "always_inline" if inline else "noinline,minsize", admitted=True)
+            if tag != hot:
+                cold.append((tag, names[key]))
+        parts.append("static __attribute__((noinline)) uint64_t sated_dispatch_rest(uint64_t *buf) {\n  "
+                     + balanced_cases(word, cold) + "\n}")
+        lines.append(f"  if ({word} == UINT64_C({hot})) return {names[id(arms[hot])]}(buf);")
+        lines.append("  return sated_dispatch_rest(buf);")
+    elif condition:
         emit_path("sated_path_first", yes, "always_inline")
         emit_path("sated_path_rest", no, "noinline")
         lines.append(f"  if ({condition}) return sated_path_first(buf);")

@@ -38,8 +38,9 @@ pub fn execute(deps: DepsMut, _: Env, info: MessageInfo, action: Action) -> StdR
     let authorized = issuer == info.sender.as_bytes();
     let owns = info.sender.as_str() == r.holder;
     #[cfg(feature="sated")]
-    let state = policy::sated_rule(r.state, holder.is_some(), authorized, owns)
-        .map_err(|_| StdError::generic_err("invalid transition"))?;
+    let Ok(state) = policy::sated_rule(r.state, holder.is_some(), authorized, owns) else {
+        return Err(StdError::generic_err("invalid transition"));
+    };
     #[cfg(not(feature="sated"))]
     let state = match (r.state,holder.is_some()) {
         (0,true) if authorized => 1,

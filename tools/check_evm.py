@@ -161,6 +161,7 @@ fn condition(flag:bool,x:u8)->bool { (!flag || x != 0) && (flag || 5 / x >= 1) }
 fn ordered(a:u8,b:u8)->u8 {a}
 fn first()->u8 {ordered(0-1,1/0)}
 fn staged(x:u64)->u64 { (x+1u64)-1u64 }
+fn narrow_sum(a:u16,b:u16)->u8 requires a>=b; { (a-b).u8 + b.u8 }
 fn eager()->u8 { let ignored = 1%0; 0 }
 fn post(x:u8)->u8 ensures result<8; {x}
 fn compare(a:u8,b:u8)->bool {(a<=b && b>=a) || (a>b && a!=b)}
@@ -170,6 +171,7 @@ fn compare(a:u8,b:u8)->bool {(a<=b && b>=a) || (a>b && a!=b)}
             "branch": [(False, 0), (True, 0), (True, 1), (True, MAX_INTEGER["u64"])],
             "condition": list(product((True, False), (0, 1, 5))),
             "first": [()], "staged": [(1,), (MAX_INTEGER["u64"],)], "eager": [()],
+            "narrow_sum": [(256,1), (255,1), (1,2), (300,256), (511,0)],
             "post": [(7,), (8,)], "compare": [(1, 1), (2, 1), (0, 1)],
             "budget": [(False,), (True,)], "many": [tuple(range(16))]}.items():
         _, _, tx_for, check = replay.contract(path, name)

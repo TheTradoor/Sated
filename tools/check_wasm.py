@@ -58,4 +58,11 @@ if __name__ == "__main__":
         path.write_text("fn inc(x:u8)->u8 {x+1}\nfn sum(a:u8,b:u8)->u8 {a+b}\n"
                         "fn choose(a:u64,b:u8)->bool {a==0u64 || sum(inc(a.u8),inc(b))>0}")
         nested = check(path,"choose",product((0,1,2,254,255,256,maximum),(0,1,254,255)),[],work)
-        print(json.dumps({"reserve":reserve,"voucher":voucher,"nested_calls_and_checked_arithmetic":nested}))
+        path.write_text("fn select(flag:bool,s:u8)->u16 "
+                        "requires (flag && s==17) || (!flag && s==250); "
+                        "{ if flag { 511u16 } else { 2u16 } }")
+        selected = check(path,"select",product((False,True),range(256)),[],work)
+        path.write_text("fn broken(s:u8)->u8 requires s<=2; { 255 + s }")
+        faults = check(path,"broken",((i,) for i in range(256)),[],work)
+        print(json.dumps({"reserve":reserve,"voucher":voucher,"nested_calls_and_checked_arithmetic":nested,
+                          "nonadjacent_finite_cases":selected,"checked_overflow_fallback":faults}))

@@ -11,8 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from sated import evm, native, sbpf
 from sated.modules import load_project
-from sated.portable_ir import lower_entry
-from sated.runtime import CALL_BUDGET
+from sated.portable_ir import AdmissionFault, execute, lower_entry, small_function
+from sated.runtime import CALL_BUDGET, Fault, Limit
 from sated.syntax import SatedError
 
 APP = ROOT / "examples/portable"
@@ -40,6 +40,29 @@ def abi_function(name, inputs=(), outputs=(), view=False):
             "inputs": fields(inputs), "outputs": fields(outputs)}
 
 
+def issue_preflight(program, entry, sites):
+    # The EVM adapter passes a false holder flag for issue. An authorization
+    # failure can precede the storage read only if every possible stored u8
+    # state yields that same source fault. Keep the normal path otherwise.
+    if len(program.functions) != 1 or len(entry.requires) != 1 or not small_function(program.functions[program.entry], 96):
+        return ""
+    token = entry.requires[0].at
+    for state in range(256):
+        try:
+            execute(program, [state, True, False, False])
+        except AdmissionFault as error:
+            if error.at == token:
+                continue
+        except (Fault, Limit):
+            pass
+        return ""
+    for site, info in enumerate(sites):
+        if (info["function"], info["file"], info["line"], info["column"], info["reason"]) == (
+                entry.name.text, token.file, token.line, token.column, "precondition"):
+            return f"if iszero(authorized) {{ fail(1, {site}) }}"
+    return ""
+
+
 def build_ethereum(program, entry, template, destination):
     emitter = evm.Emitter(program)
     for fn in program.functions.values():
@@ -53,7 +76,7 @@ def build_ethereum(program, entry, template, destination):
     selectors = {item["name"]: "0x" + evm.selector(item) for item in methods}
     yul = template.substitute(**selectors, transition=emitter.names[program.entry],
                               kernel="\n".join(emitter.lines), fault="0x" + evm.selector(fault),
-                              budget=CALL_BUDGET)
+                              budget=CALL_BUDGET, issue_preflight=issue_preflight(program, entry, emitter.sites))
     init, runtime = evm.compile_yul(yul)
     artifact = {"abi": [*methods, fault], "bytecode": init, "deployedBytecode": runtime,
                 "diagnostics": emitter.sites, "solc": evm.SOLC, "evmVersion": evm.FORK}
@@ -87,7 +110,7 @@ def main():
             build_ethereum(program, entry, template, artifact)
         else:
             key = public_key(args.issuer)
-            kernels = [native.Emitter(functions.types, functions[name].returns).function(functions[name])
+            kernels = ["static __attribute__((always_inline)) inline " + native.Emitter(functions.types, functions[name].returns).function(functions[name])
                        for name in program.functions]
             adapter_c = template.substitute(issuer=", ".join(map(str, key)), budget=CALL_BUDGET)
             source = "\n".join([sbpf.WIDE_SCALARS, sbpf.WIDE_DIVISION, sbpf.CONTEXT, *kernels, adapter_c])

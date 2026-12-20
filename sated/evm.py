@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import tempfile
 
-from .portable_ir import lower_entry
+from .portable_ir import lower_entry, small_function
 from .runtime import CALL_BUDGET
 from .syntax import MAX_INTEGER, SatedError
 
@@ -52,6 +52,7 @@ class Emitter:
         self.sites = []
         self.indent = 0
         self.serial = 0
+        self.metered = len(program.functions) > 1
 
     def line(self, text):
         self.lines.append("    " * self.indent + text)
@@ -60,7 +61,8 @@ class Emitter:
         site = len(self.sites)
         self.sites.append({"function": self.function_name, "file": at.file, "line": at.line,
                            "column": at.column, "reason": kind})
-        self.line(f"if {condition} {{ fail({FAULTS[kind]}, {site}) }}")
+        if condition is not None:
+            self.line(f"if {condition} {{ fail({FAULTS[kind]}, {site}) }}")
 
     def value(self, expr, slots):
         op = expr.op
@@ -100,7 +102,16 @@ class Emitter:
         else:
             left, right = args
             if op == "checked_sub":
-                self.guard(f"lt({left}, {right})", "underflow", expr.at)
+                check = None if (left, right) in self.ordered else f"lt({left}, {right})"
+                self.guard(check, "underflow", expr.at)
+                self.differences[var] = (left, right, expr.ty)
+            elif op == "checked_add":
+                for difference, addend in ((left, right), (right, left)):
+                    terms = self.differences.get(difference)
+                    if terms and terms[1:] == (addend, expr.ty):
+                        # Checked subtraction established a >= b, so (a-b)+b = a fits.
+                        self.guard(None, "overflow", expr.at)
+                        return terms[0]
             elif op in ("checked_div", "checked_rem"):
                 reason = "division by zero" if op == "checked_div" else "remainder by zero"
                 self.guard(f"iszero({right})", reason, expr.at)
@@ -114,18 +125,25 @@ class Emitter:
     def function(self, fn):
         self.function_name = fn.name.text
         self.serial = 0
+        self.ordered = set()
+        self.differences = {}
         slots = [f"p{i}" for i in range(len(fn.parameters))]
         name = self.names[fn.name.text]
         self.line(f"function {name}({', '.join(slots)}) -> result {{")
         self.indent += 1
-        self.guard("iszero(mload(96))", "call budget", fn.name)
-        self.line("mstore(96, sub(mload(96), 1))")
+        self.guard("iszero(mload(96))" if self.metered else None, "call budget", fn.name)
+        if self.metered:
+            self.line("mstore(96, sub(mload(96), 1))")
         for clause in fn.requires:
             self.guard(f"iszero({self.value(clause, slots)})", "precondition", clause.at)
+            if clause.op in ("le", "ge") and all(v.op == "local" for v in clause.operands):
+                a, b = (slots[v.immediate] for v in clause.operands)
+                self.ordered.add((b, a) if clause.op == "le" else (a, b))
         for binding in fn.bindings:
             slots.append(self.value(binding, slots))
-        self.line(f"result := {self.value(fn.body, slots)}")
-        slots.append("result")
+        body = self.value(fn.body, slots)
+        self.line(f"result := {body}")
+        slots.append(body)
         for clause in fn.ensures:
             self.guard(f"iszero({self.value(clause, slots)})", "postcondition", clause.at)
         self.indent -= 1
@@ -141,20 +159,28 @@ def emit_yul(program, abi):
         '    datacopy(0, dataoffset("Runtime"), datasize("Runtime"))',
         '    return(0, datasize("Runtime"))', '  }', '  object "Runtime" {', '    code {'])
     emitter.indent = 2
-    emitter.line("if callvalue() { revert(0, 0) }")
-    emitter.line(f"if iszero(eq(calldatasize(), {4 + 32 * len(fn.parameters)})) {{ revert(0, 0) }}")
-    emitter.line(f"if iszero(eq(shr(224, calldataload(0)), 0x{method})) {{ revert(0, 0) }}")
+    invalid = f"or(callvalue(), xor(calldatasize(), {4 + 32 * len(fn.parameters)}))"
+    invalid = f"or({invalid}, xor(shr(224, calldataload(0)), 0x{method}))"
     args = []
+    widths = {}
     for i, ty in enumerate(fn.parameters):
         name = f"a{i}"
         emitter.line(f"let {name} := calldataload({4 + 32 * i})")
-        limit = 1 if ty == "bool" else MAX_INTEGER[ty]
-        emitter.line(f"if gt({name}, {hex(limit)}) {{ revert(0, 0) }}")
+        bits = 1 if ty == "bool" else int(ty[1:])
+        widths.setdefault(bits, []).append(name)
         args.append(name)
-    # Bytes [0,68) encode a failure. [96,128) holds the per-invocation budget.
-    # Let solc reserve stack-spill memory between offset 128 and the output.
-    emitter.line("let out := memoryguard(128)")
-    emitter.line(f"mstore(96, {CALL_BUDGET})")
+    for bits, names in widths.items():
+        values = names[0]
+        for name in names[1:]:
+            values = f"or({values}, {name})"
+        invalid = f"or({invalid}, shr({bits}, {values}))"
+    emitter.line(f"if {invalid} {{ revert(0, 0) }}")
+    # Small leaves have no internal calls, fuel spill or deep argument stack.
+    small_leaf = not emitter.metered and len(args) <= 2 and not fn.bindings and small_function(fn, 16)
+    out = "0" if small_leaf else "memoryguard(128)"
+    emitter.line(f"let out := {out}")
+    if emitter.metered:
+        emitter.line(f"mstore(96, {CALL_BUDGET})")
     emitter.line(f"mstore(out, {emitter.names[program.entry]}({', '.join(args)}))")
     emitter.line("return(out, 32)")
     emitter.line("function fail(code, site) {")

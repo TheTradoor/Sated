@@ -40,6 +40,15 @@ BINARY = {
 }
 
 
+def small_function(fn, limit):
+    """Bound the IR work considered by optional leaf specializations."""
+    pending = [*fn.requires, *fn.bindings, fn.body, *fn.ensures]
+    while pending and limit > 0:
+        pending.extend(pending.pop().operands)
+        limit -= 1
+    return not pending
+
+
 def scalar_type(ty, at):
     if ty not in SCALARS:
         raise SatedError(f"portable IR does not support type {ty}", at)
@@ -109,6 +118,10 @@ COMPARISONS = {
 }
 
 
+class AdmissionFault(Fault):
+    """A false precondition in the portable interpreter."""
+
+
 def execute(program, arguments):
     """Execute lowered values independently of the source interpreter."""
     entry = program.functions[program.entry]
@@ -160,7 +173,7 @@ def execute(program, arguments):
 
         for clause in fn.requires:
             if not evaluate(clause):
-                raise Fault(f"precondition failed in {fn.name.spelling}", clause.at)
+                raise AdmissionFault(f"precondition failed in {fn.name.spelling}", clause.at)
         for binding in fn.bindings:
             slots.append(evaluate(binding))
         result = evaluate(fn.body)

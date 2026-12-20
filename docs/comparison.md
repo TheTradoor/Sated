@@ -4,9 +4,9 @@ The finance and voucher workloads measure different operations. Finance checks a
 
 ## Solana finance
 
-At Anza platform-tools v1.57 the revised dispatcher averages 205.772 CU on release and 205.825 on development. Each corpus has 10,000 accepted inputs for each of 14 operations. Rootbit averages 238.478 and 238.360 CU respectively. The release ELF is 12,824 bytes versus Rootbit's 10,216. Full-width liquidity P95 is 452 CU on each corpus. Vault coverage takes exactly 54 CU. P95 across the entire release corpus is 423 CU, with a maximum of 1,741.
+At Anza platform-tools v1.57, the finance ELF is 10,192 bytes, versus 10,216 for Rootbit. Sated averages 174.904 CU on release and 174.815 on development. Rootbit averages 238.478 and 238.360. Each corpus has 10,000 accepted cases for each of 14 operations. Every paired input on both corpora costs fewer CU in Sated. Release P95 is 424, and the maximum is 1,095. The vault uses 54 CU and the 5,000 full-width liquidity inputs have P95 449.
 
-The preceding Sated build averaged 207.914 CU and occupied 13,304 bytes. The updated build uses Clang -O2 and a different order for existing dispatch checks. The optimization used a sample of the published corpus. Development results provide a consistency check. On release the fee schedule improves from 382.581 to 381.430 CU. Vesting increases from 87.903 to 96.477 CU. The release CSV retains every operation and all paired wins, losses and ties.
+Compiler changes include bounded tag dispatch, static call-budget accounting and shared checked arithmetic. The fee schedule averages 271.735 CU and vesting 60.581. The optimization used the published corpora. A separate 140,000-case corpus, seeded from the frozen ELF digest, gave 139,999 wins and one loss against Rootbit. In remove-liquidity case 5598, Sated used 182 CU and Rootbit used 172.
 
 Run the [Solana replay](sbpf.md) in an empty output directory. The comparison tool joins on opcode and case ID, verifies the pinned corpus and raw archive, and compares rebuilt Rootbit, optimized Rust, Pinocchio and Anchor against upstream observations. The remaining ports use archived upstream observations. Framework account layouts and field checks differ. The randomized finance simulations disable signature verification. Signed voucher measurements use independent transactions with signature checks enabled.
 
@@ -16,25 +16,25 @@ The portable Sated transition runs behind an adapter on each target. Solana SDK 
 
 | Target and implementation | Artifact bytes | Cost on the 17 cases, arithmetic mean |
 |---|---:|---:|
-| Solana · Sated | 1,728 | 124.12 CU |
+| Solana · Sated | 1,160 | 66.47 CU |
 | Solana · native Rust SDK | 9,048 | 524.47 CU |
 | Solana · Pinocchio | 1,456 | 77.53 CU |
-| EVM Shanghai · Sated | 476 | 28,470.47 gas |
+| EVM Shanghai · Sated | 433 | 28,315.47 gas |
 | EVM Shanghai · Solidity | 722 | 28,625.00 gas |
 | EVM Shanghai · Solidity via IR | 593 | 28,475.65 gas |
 | EVM Shanghai · Vyper | 631 | 28,552.47 gas |
-| CosmWasm · Sated policy | 156,719 | 17,335,861.12 VM gas |
+| CosmWasm · Sated policy | 156,642 | 17,209,611.41 VM gas |
 | CosmWasm · Rust policy | 156,648 | 17,209,692.59 VM gas |
 
 Solana sizes are complete deployable ELFs. EVM sizes are runtime bytecode. EVM gas is from mined receipts, including intrinsic and calldata cost, with one fresh chain per implementation. The input mix includes eleven rejections; a production success mix will produce a different mean. The two CosmWasm sizes are final optimized modules. The gas includes VM and mock-host metering, with the external portion written per case. These measurements do not estimate mainnet costs or human productivity.
 
-For Ethereum, use the dependencies in the [EVM guide](evm.md), Vyper 0.4.3 and solc 0.8.28. Run `python tools/compare_voucher_evm.py`. It checks the 17 scenarios plus malformed and rollback cases. For a hand-specialized kernel, install npm package huffc 0.0.25 and its ts-node executable on PATH. Run `python tools/compare_reserve_evm.py`. On reserve(12,5), Sated used 21,647 gas, handcrafted Yul used 21,481, and Huff used 21,497. The three runtimes are 211, 81 and 96 bytes respectively. The control checks returns, exact rejection data and nonpayable deployment.
+For Ethereum, use the dependencies in the [EVM guide](evm.md), Vyper 0.4.3 and solc 0.8.28. Run `python tools/compare_voucher_evm.py`. It checks the 17 scenarios plus malformed and rollback cases. For a hand-specialized kernel, install npm package huffc 0.0.25 and its ts-node executable on PATH. Run `python tools/compare_reserve_evm.py`. On reserve(12,5), Sated used 21,458 gas, handcrafted Yul used 21,481, and Huff used 21,497. The three runtimes are 76, 81 and 96 bytes respectively. The control checks returns, exact rejection data and nonpayable deployment.
 
 ## WebAssembly and CosmWasm
 
 Install Rust 1.100.1 with the wasm32-unknown-unknown standard library. Build a scalar entry with `python -m sated build examples/portable/inventory.sated reserve --target wasm -o reserve.wasm`. Exported function run accepts unsigned i64 bit patterns and returns one i64 bit pattern. Noncanonical narrow inputs and Sated faults trap. Standalone entries support bool and unsigned types through u64. The generated Rust kernel also supports internal u128 operations. `python tools/check_wasm.py` checks real modules through Node against the scalar IR, including nested calls and narrowing.
 
-For the stateful replay, install Binaryen 123 wasm-opt on PATH and run `bash tools/test_cosmwasm.sh /tmp/sated-cosmwasm-results`. This builds the policy with the Rust emitter, compiles both contracts with cosmwasm-std 2.3.2, lowers bulk-memory instructions and runs the final modules in cosmwasm-vm 3.0.12. Read rust.json and sated.json for costs. The standalone Wasm file and CosmWasm contract have different interfaces.
+For the stateful replay, install Binaryen 123 wasm-opt on PATH and run `bash tools/test_cosmwasm.sh /tmp/sated-cosmwasm-results`. This builds the policy with the Rust emitter, compiles both contracts with cosmwasm-std 2.3.2, lowers bulk-memory instructions and runs the final modules in cosmwasm-vm 3.0.12. Read rust.json and sated.json for costs. Append `--profiles` to repeat the replay with seven matched Binaryen configurations. At identical settings the Sated module wins both bytes and mean gas in all seven. The margins are 6–10 bytes and about 81–298 VM gas per execution. Individual scenarios include ties and losses. The standalone Wasm file and CosmWasm contract have different interfaces.
 
 ## Developer workflow comparison
 

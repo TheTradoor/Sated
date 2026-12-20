@@ -22,7 +22,13 @@ fn wallet(x:Input)->Output
     Output(1u64,limit,left,flag(x.e <= left),0u64,0u64)
 }
 fn claim(x:Input)->Output requires x.b > 0u64 && x.a <= x.b && x.c <= x.b;
-{ Output(1u64,ratios(x.a,x.d,x.b),ratios(x.a,x.b-x.c,x.b),0u64,0u64,0u64) }
+{
+    Output(1u64, ratios(x.a,x.d,x.b),
+        if x.a <= 4294967295u64 && x.b-x.c <= 4294967295u64 {
+            x.a*(x.b-x.c)/x.b
+        } else { ratios(x.a,x.b-x.c,x.b) },
+        0u64,0u64,0u64)
+}
 
 fn swap(x:Input)->Output
     requires x.f >= 500000u64 && x.f <= 890000000u64 && x.g <= 10000u64;
@@ -90,9 +96,10 @@ fn square_step(p:Power)->Power {
 fn scaled_power(base:u64,k:u64)->u64 requires k <= 65535u64;
 {
     let p = fold j in 16 from state = Power(1000000000000000000u64,base,k) {
-        if state.exponent > 0u64 { square_step(state) } else { state }
+        if state.exponent > 0u64 && state.base > 0u64 { square_step(state) } else { state }
     };
-    p.factor
+    // Any remaining positive exponent of a zero base contributes zero.
+    if p.base == 0u64 && p.exponent > 0u64 { 0u64 } else { p.factor }
 }
 fn schedule(x:Input)->Output
     requires x.a <= 2u64 && x.b >= 500000u64 && x.b <= 890000000u64 && x.c <= 65535u64;

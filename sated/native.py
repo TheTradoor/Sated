@@ -55,7 +55,8 @@ def stable_fold_guard(node, index):
 
 
 class Emitter:
-    def __init__(self, types, returns="u8"):
+    def __init__(self, types, returns="u8", *, metered=True):
+        self.metered = metered
         self.types = types
         self.zero = "0" if ctype(returns) == "int" else f"({ctype(returns)}){{0}}"
         self.lines = []
@@ -84,9 +85,10 @@ class Emitter:
             guard = self.expr(step.children[0])
             self.write(f"if (!({guard})) {{")
             self.indent += 1
-            remaining = self.temp(f"{bound} - v_{index} - 1", count_type)
-            self.fail(f"({ctype(count_type)})ctx->remaining < {remaining}", at, "execution budget exhausted at fold", 3)
-            self.write(f"ctx->remaining -= (int){remaining};")
+            if self.metered:
+                remaining = self.temp(f"{bound} - v_{index} - 1", count_type)
+                self.fail(f"({ctype(count_type)})ctx->remaining < {remaining}", at, "execution budget exhausted at fold", 3)
+                self.write(f"ctx->remaining -= (int){remaining};")
             self.write("break;")
             self.indent -= 1
             self.write("}")
@@ -131,8 +133,9 @@ class Emitter:
             i = f"v_{index.text}"
             self.write(f"for ({ctype(count.ty)} {i} = 0; {i} < {bound}; ++{i}) {{")
             self.indent += 1
-            self.fail("ctx->remaining == 0", node.at, "execution budget exhausted at fold", 3)
-            self.write("--ctx->remaining;")
+            if self.metered:
+                self.fail("ctx->remaining == 0", node.at, "execution budget exhausted at fold", 3)
+                self.write("--ctx->remaining;")
             self.write(f"{ctype(node.ty)} v_{accumulator.text} = {result};")
             self.write(f"(void)v_{accumulator.text};")
             value = self.fold_step(step, index.text, accumulator.text, bound, count.ty, node.at)
@@ -237,8 +240,9 @@ class Emitter:
 
     def function(self, fn):
         self.lines.append(signature(fn) + " {")
-        self.fail("ctx->remaining == 0", fn.name, "function-call budget exhausted", 3)
-        self.write("--ctx->remaining;")
+        if self.metered:
+            self.fail("ctx->remaining == 0", fn.name, "function-call budget exhausted", 3)
+            self.write("--ctx->remaining;")
         for token, _ in fn.params:
             self.write(f"(void)v_{token.text};")
         for clause in fn.requires:

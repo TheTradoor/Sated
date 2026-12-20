@@ -1,18 +1,99 @@
 """Lower portable scalar rules to checked Rust for WebAssembly and chain adapters."""
+from itertools import product
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 
-from .portable_ir import lower_entry
-from .runtime import CALL_BUDGET
+from .portable_ir import AdmissionFault, execute, lower_entry, small_function
+from .runtime import CALL_BUDGET, Fault
 from .syntax import SatedError
 
 COMPARE = {"lt": "<", "le": "<=", "gt": ">", "ge": ">=", "eq": "==", "ne": "!="}
 FAULT = {"checked_add": 3, "checked_sub": 4, "checked_mul": 3, "checked_div": 5, "checked_rem": 6}
 
 
+def two_arm_policy(cases, types, returns):
+    """Factor a pair of disjoint rows around their opposite Boolean selector."""
+    if len(cases) != 2:
+        return None
+    first, second = cases
+    state = types.index("u8")
+    for index, ty in enumerate(types):
+        if ty != "bool" or {first[index], second[index]} != {True, False}:
+            continue
+        yes, no = (first, second) if first[index] else (second, first)
+        selector = f"x{index}"
+
+        def select(a, b, ty):
+            if a == b:
+                return str(a).lower()
+            if ty != "bool" and abs(a - b) == 1:
+                flag = selector if a > b else "!" + selector
+                offset = f"{min(a, b)} + " if min(a, b) else ""
+                return f"{offset}{ty}::from({flag})"
+            return f"if {selector} {{ {str(a).lower()} }} else {{ {str(b).lower()} }}"
+
+        def guard(row):
+            terms = [("" if val else "!") + f"x{i}" for i, val in enumerate(row)
+                     if i not in (index, state) and val is not None]
+            return " && ".join(terms) or "true"
+
+        allowed = f"if {selector} {{ {guard(yes)} }} else {{ {guard(no)} }}"
+        result = select(cases[yes], cases[no], returns)
+        expected = select(yes[state], no[state], "u8")
+        return f"    if x{state} == ({expected}) && ({allowed}) {{ Ok({result}) }} else {{ Err(1) }}"
+    return None
+
+
+def finite_policy(program):
+    """Compile sparse small policies by evaluating every typed input, including checks."""
+    fn = program.functions[program.entry]
+    types = fn.parameters
+    if (len(program.functions) != 1 or len(types) > 4 or types.count("u8") != 1
+            or any(t not in ("u8", "bool") for t in types) or not fn.requires or not small_function(fn, 96)):
+        return None
+    domains = [range(256) if ty == "u8" else (False, True) for ty in types]
+    cases = {}
+    for args in product(*domains):
+        try:
+            cases[args] = execute(program, list(args))
+        except AdmissionFault:
+            continue
+        except Fault:
+            return None  # Preserve the original diagnostic for other failure modes.
+        if len(cases) > 16:
+            return None
+    if not cases:
+        return None
+    # Merge pairs that exhaust a Boolean dimension with identical outputs.
+    for i, ty in enumerate(types):
+        if ty == "bool":
+            for row in list(cases):
+                if row in cases and row[i] is False:
+                    other = row[:i] + (True,) + row[i+1:]
+                    if other in cases and cases[row] == cases[other]:
+                        value = cases.pop(row)
+                        del cases[other]
+                        cases[row[:i] + (None,) + row[i+1:]] = value
+    params = ", ".join(f"x{i}: {ty}" for i, ty in enumerate(types))
+    args = ", ".join(f"x{i}" for i in range(len(types)))
+    signature = f"pub fn sated_rule({params}) -> Result<{fn.returns}, u8> {{"
+    paired = two_arm_policy(cases, types, fn.returns)
+    if paired:
+        return "\n".join([signature, paired, "}", ""])
+    lines = [signature, f"    match ({args},) {{"]
+    for row, result in cases.items():
+        pattern = ", ".join("_" if v is None else str(v).lower() for v in row)
+        lines.append(f"        ({pattern},) => Ok({str(result).lower()}),")
+    lines += ["        _ => Err(1),", "    }", "}"]
+    return "\n".join(lines) + "\n"
+
+
 def rust_kernel(program):
+    small = finite_policy(program)
+    if small is not None:
+        return small
     names = {name: f"rule{i}" for i, name in enumerate(program.functions)}
 
     def value(expr):
