@@ -1,0 +1,8 @@
+// A schedule starts on a Monday. Days 0 through 4 of each week are workdays.
+fn workdays(days: u8) -> u8
+    ensures result <= days;
+{
+    fold day in days from total = 0 {
+        if day % 7 < 5 { total + 1 } else { total }
+    }
+}

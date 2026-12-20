@@ -1,0 +1,6 @@
+// Keep the bytes of the name and count exactly as supplied by the caller.
+record Fields(has_comma: bool, name: text, count: text)
+
+fn split_row(line: text) -> Fields {
+    Fields(line.contains(","), line.before(","), line.after(","))
+}

@@ -1,0 +1,20 @@
+record Attendance(name: text, count: u16)
+record RowError(row: u16, field: text, code: text)
+variant ReadRow(ok: Attendance, err: RowError)
+
+fn read_row(line: text, row: u16) -> ReadRow {
+    let name = line.before(",");
+    let count = line.after(",");
+    if !line.contains(",") { ReadRow.err(RowError(row, "row", "missing_comma")) }
+    else { if name.length == 0u16 { ReadRow.err(RowError(row, "name", "empty_name")) }
+    else { if !count.fits_u16 { ReadRow.err(RowError(row, "count", "invalid_u16")) }
+    else { ReadRow.ok(Attendance(name, count.to_u16)) } } }
+}
+
+fn count_or_zero(line: text, row: u16) -> u16 {
+    let parsed = read_row(line, row);
+    if parsed.is_ok { parsed.ok.count } else { 0u16 }
+}
+
+fn scalar_length(value: text) -> u16 { value.length }
+fn byte_length(value: text) -> u16 { value.byte_length }

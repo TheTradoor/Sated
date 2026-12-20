@@ -1,0 +1,15 @@
+// One returned seat must fit in the room. Calls check the callee's contract.
+fn return_seat(open: u8) -> u8
+    requires open < 255;
+    ensures result > open;
+{
+    open + 1
+}
+
+fn cancel(open: u8, booked: bool) -> u8
+    requires !booked || open < 255;
+    ensures if booked { result > open } else { result == open };
+{
+    let updated = if booked { return_seat(open) } else { open };
+    updated
+}

@@ -1,0 +1,10 @@
+// Each entry is an attendance count. A total above 65,535 raises u16 overflow.
+fn total_attendance(counts: list<u16>) -> u16
+    ensures counts.length != 0 || result == 0u16;
+{
+    fold i in counts.length from total = 0u16 { total + counts[i] }
+}
+
+fn attendance_at(counts: list<u16>, index: u16) -> u16 {
+    counts[index]
+}
