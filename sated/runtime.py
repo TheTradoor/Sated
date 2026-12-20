@@ -16,10 +16,9 @@ class Fault(SatedError):
 class PostconditionFault(Fault):
     """Preserve the returned value for tools that explain a failed contract."""
 
-    def __init__(self, fn, result, at):
+    def __init__(self, message, at=None, *, result=None):
+        super().__init__(message, at)
         self.result = result
-        detail = f" (result={display(result)})" if fn.returns in DOMAINS else ""
-        super().__init__(f"postcondition failed in {fn.name.spelling}{detail}", at)
 
 
 class Limit(SatedError):
@@ -170,7 +169,9 @@ class Machine:
         env["result"] = result
         for clause in fn.ensures:
             if not self.evaluate(clause, env):
-                raise PostconditionFault(fn, result, clause.at)
+                detail = f" (result={display(result)})" if fn.returns in DOMAINS else ""
+                raise PostconditionFault(f"postcondition failed in {fn.name.spelling}{detail}",
+                                         clause.at, result=result)
         return result
 
 
