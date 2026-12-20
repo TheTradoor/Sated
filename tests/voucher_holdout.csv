@@ -1,0 +1,10 @@
+operation,id,actor,recipient,outcome
+issue,0123456789abcdef0123456789abcdef,issuer,bob,ok
+issue,warehouse-east,issuer,alice,ok
+redeem,warehouse-east,bob,-,reject
+issue,warehouse-east,alice,bob,reject
+redeem,0123456789abcdef0123456789abcdef,bob,-,ok
+issue,0123456789abcdef0123456789abcdef,issuer,alice,reject
+redeem,warehouse-east,alice,-,ok
+redeem,warehouse-east,alice,-,reject
+redeem,unissued,bob,-,reject

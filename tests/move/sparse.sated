@@ -1,0 +1,6 @@
+// Three rows exercise the Move emitter's sparse fallback and full-width result.
+fn rule(state:u8, unused:bool) -> u128
+    requires state < 3;
+{
+    state.u128
+}

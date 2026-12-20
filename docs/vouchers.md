@@ -2,7 +2,7 @@
 
 A voucher represents one reservation. Its issuer chooses a holder when it is issued. Only that holder can redeem it. Redemption leaves a permanent record, so issuing the same ID again fails. Each deployment keeps its own ledger. Issuing the same ID on multiple chains creates independent reservations.
 
-The Ethereum, Solana and CosmWasm adapters compile [the same Sated transition](../examples/portable/voucher.sated). The adapter reads the current state, authenticates the caller, and invokes the policy before it writes. The holder stays fixed after issuance.
+The Ethereum, Solana, CosmWasm and Aptos benchmark adapters compile [the same Sated transition](../examples/portable/voucher.sated). The adapter reads the current state, authenticates the caller, and invokes the policy before it writes. The holder stays fixed after issuance.
 
 | Current state | Action | Required caller | Next state |
 | --- | --- | --- | --- |
@@ -64,7 +64,7 @@ Read the status as a little-endian `u64` at offset 0 and the holder public key a
 
 ## CosmWasm
 
-The instantiating sender becomes the issuer. Each execute message carries a voucher ID, and issue also takes a validated holder address. The contract stores the holder and state under the ID; the host supplies the caller through `MessageInfo.sender`. Run the [CosmWasm comparison](comparison.md) to build the contract twice and replay the same operations with the Sated and Rust policies.
+The instantiating sender becomes the issuer. Each execute message carries a voucher ID, and issue also takes a validated holder address. The contract stores the holder and state under the ID; the host supplies the caller through `MessageInfo.sender`. Run the [CosmWasm comparison](comparison.md) to build five contract variants and replay the same operations. The storage keys and public JSON stay stable. New records store the validated UTF-8 holder followed by one state byte. The adapter reads legacy JSON and rewrites a record only on a successful transition. Empty recipients now receive the explicit error `empty voucher holder`.
 
 ## Replay the tests
 

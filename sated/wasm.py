@@ -1,12 +1,12 @@
 """Lower portable scalar rules to checked Rust for WebAssembly and chain adapters."""
-from itertools import product
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 
-from .portable_ir import AdmissionFault, execute, lower_entry, small_function
-from .runtime import CALL_BUDGET, Fault
+from .finite import boolean_arms, sparse_cases
+from .portable_ir import lower_entry
+from .runtime import CALL_BUDGET
 from .syntax import SatedError
 
 COMPARE = {"lt": "<", "le": "<=", "gt": ">", "ge": ">=", "eq": "==", "ne": "!="}
@@ -15,69 +15,48 @@ FAULT = {"checked_add": 3, "checked_sub": 4, "checked_mul": 3, "checked_div": 5,
 
 def two_arm_policy(cases, types, returns):
     """Factor a pair of disjoint rows around their opposite Boolean selector."""
-    if len(cases) != 2:
+    arms = boolean_arms(cases, types)
+    if arms is None:
         return None
-    first, second = cases
+    index, yes, no = arms
     state = types.index("u8")
-    for index, ty in enumerate(types):
-        if ty != "bool" or {first[index], second[index]} != {True, False}:
-            continue
-        yes, no = (first, second) if first[index] else (second, first)
-        selector = f"x{index}"
+    selector = f"x{index}"
 
-        def select(a, b, ty):
-            if a == b:
-                return str(a).lower()
-            if ty != "bool" and abs(a - b) == 1:
-                flag = selector if a > b else "!" + selector
-                offset = f"{min(a, b)} + " if min(a, b) else ""
-                return f"{offset}{ty}::from({flag})"
-            return f"if {selector} {{ {str(a).lower()} }} else {{ {str(b).lower()} }}"
+    def select(a, b, ty):
+        if a == b:
+            return str(a).lower()
+        if ty != "bool" and abs(a - b) == 1:
+            flag = selector if a > b else "!" + selector
+            offset = f"{min(a, b)} + " if min(a, b) else ""
+            return f"{offset}{ty}::from({flag})"
+        return f"if {selector} {{ {str(a).lower()} }} else {{ {str(b).lower()} }}"
 
-        def guard(row):
-            terms = [("" if val else "!") + f"x{i}" for i, val in enumerate(row)
-                     if i not in (index, state) and val is not None]
-            return " && ".join(terms) or "true"
+    def guard(row):
+        terms = [("" if val else "!") + f"x{i}" for i, val in enumerate(row)
+                 if i not in (index, state) and val is not None]
+        return " && ".join(terms) or "true"
 
-        allowed = f"if {selector} {{ {guard(yes)} }} else {{ {guard(no)} }}"
-        result = select(cases[yes], cases[no], returns)
-        expected = select(yes[state], no[state], "u8")
-        # Authorize first so an adapter that resolves the action-specific role
-        # once can discard the inactive role before testing the stored state.
-        return f"    if !(({allowed}) && (x{state} == ({expected}))) {{ return Err(1); }}\n    Ok({result})"
-    return None
+    allowed = f"if {selector} {{ {guard(yes)} }} else {{ {guard(no)} }}"
+    if (returns == "u8" and (yes[state] ^ no[state]) == 1
+            and all(cases[row] == row[state] + 1 for row in (yes, no))):
+        # The selector flips precisely the low bit between the two admitted states.
+        # Both admitted successors were evaluated in u8, so increment cannot wrap.
+        same_state = f"(x{state} ^ u8::from({selector})) == {no[state]}"
+        return (f"    if ({same_state}) && ({allowed}) {{ Ok(x{state}.wrapping_add(1)) }} "
+                "else { Err(1) }")
+    result = select(cases[yes], cases[no], returns)
+    expected = select(yes[state], no[state], "u8")
+    # Authorize first so an adapter that resolves the action-specific role
+    # once can discard the inactive role before testing the stored state.
+    return f"    if !(({allowed}) && (x{state} == ({expected}))) {{ return Err(1); }}\n    Ok({result})"
 
 
 def finite_policy(program):
-    """Compile sparse small policies by evaluating every typed input, including checks."""
+    cases = sparse_cases(program)
+    if cases is None:
+        return None
     fn = program.functions[program.entry]
     types = fn.parameters
-    if (len(program.functions) != 1 or len(types) > 4 or types.count("u8") != 1
-            or any(t not in ("u8", "bool") for t in types) or not fn.requires or not small_function(fn, 96)):
-        return None
-    domains = [range(256) if ty == "u8" else (False, True) for ty in types]
-    cases = {}
-    for args in product(*domains):
-        try:
-            cases[args] = execute(program, list(args))
-        except AdmissionFault:
-            continue
-        except Fault:
-            return None  # Preserve the original diagnostic for other failure modes.
-        if len(cases) > 16:
-            return None
-    if not cases:
-        return None
-    # Merge pairs that exhaust a Boolean dimension with identical outputs.
-    for i, ty in enumerate(types):
-        if ty == "bool":
-            for row in list(cases):
-                if row in cases and row[i] is False:
-                    other = row[:i] + (True,) + row[i+1:]
-                    if other in cases and cases[row] == cases[other]:
-                        value = cases.pop(row)
-                        del cases[other]
-                        cases[row[:i] + (None,) + row[i+1:]] = value
     params = ", ".join(f"x{i}: {ty}" for i, ty in enumerate(types))
     args = ", ".join(f"x{i}" for i in range(len(types)))
     signature = f"pub fn sated_rule({params}) -> Result<{fn.returns}, u8> {{"
@@ -172,3 +151,44 @@ def build_wasm(functions, entry, output):
         if proc.returncode:
             raise SatedError(proc.stderr.strip() or "rustc failed")
         os.replace(work / "rule.wasm", output)
+
+
+def deferred_kernel(program, deferred):
+    """Evaluate one of two admissible state/selector arms before reading host booleans."""
+    fn = program.functions[program.entry]
+    cases = sparse_cases(program)
+    if not cases or len(cases) != 2 or any(fn.parameters[i] != "bool" for i in deferred):
+        raise SatedError("deferred reads require a sparse two-arm policy and Boolean parameters", fn.name)
+    state = fn.parameters.index("u8")
+    arms = boolean_arms(cases, fn.parameters, deferred)
+    if arms is None:
+        raise SatedError("deferred reads require an eager Boolean action selector", fn.name)
+    selector, yes, no = arms
+    flag = f"x{selector}"
+    if {yes[state], no[state]} == {0, 1}:
+        bit = flag if yes[state] == 1 else "!" + flag
+        state_check = f"x{state} == u8::from({bit})"
+    elif (yes[state] ^ no[state]) == 1:
+        state_check = f"(x{state} ^ u8::from({flag})) == {no[state]}"
+    else:
+        state_check = f"x{state} == (if {flag} {{ {yes[state]} }} else {{ {no[state]} }})"
+
+    def guard(row):
+        terms = []
+        for i, value in enumerate(row):
+            if i in (state, selector) or value is None:
+                continue
+            term = f"x{i}()?" if i in deferred else f"x{i}"
+            terms.append(term if value else "!" + term)
+        return " && ".join(terms) or "true"
+
+    if fn.returns == "u8" and all(cases[row] == row[state] + 1 for row in (yes, no)):
+        result = f"x{state}.wrapping_add(1)"
+    else:
+        result = f"if {flag} {{ {str(cases[yes]).lower()} }} else {{ {str(cases[no]).lower()} }}"
+    params = ", ".join(f"x{i}: " + ("impl FnOnce() -> Result<bool, E>" if i in deferred else ty)
+                       for i, ty in enumerate(fn.parameters))
+    return (f"pub fn sated_rule<E>({params}) -> Result<Option<{fn.returns}>, E> {{\n"
+            f"    if !({state_check}) {{ return Ok(None); }}\n"
+            f"    if if {flag} {{ {guard(yes)} }} else {{ {guard(no)} }} {{ Ok(Some({result})) }} "
+            "else { Ok(None) }\n}\n")

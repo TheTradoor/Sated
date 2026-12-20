@@ -14,10 +14,16 @@ fi
 cd "$root"
 export SATED_VOUCHER_KERNEL="$out/transition.rs"
 python -m sated emit-rust examples/portable/voucher.sated transition --stateful > "$SATED_VOUCHER_KERNEL"
-for port in rust rust-factored sated; do
+for port in rust rust-factored sated rust-state-first sated-deferred; do
     features=()
     if [[ $port == sated ]]; then features=(--features sated); fi
-    if [[ $port == rust-factored ]]; then features=(--features rust-factored); fi
+    if [[ $port == rust-factored || $port == rust-state-first ]]; then features=(--features "$port"); fi
+    if [[ $port == sated-deferred ]]; then
+        export SATED_VOUCHER_KERNEL="$out/deferred.rs"
+        python -m sated emit-rust examples/portable/voucher.sated transition --stateful \
+            --defer-bool is_issuer --defer-bool is_holder > "$SATED_VOUCHER_KERNEL"
+        features=(--features sated-deferred)
+    fi
     CARGO_TARGET_DIR="$out/contract-target" RUSTFLAGS="-Ctarget-cpu=mvp -Clink-arg=--import-undefined" \
         cargo build --locked --release --target wasm32-unknown-unknown \
         --manifest-path tests/cosmwasm/contract/Cargo.toml "${features[@]}"
@@ -35,6 +41,10 @@ for port in rust rust-factored sated; do
             "$out/contract-target/wasm32-unknown-unknown/release/sated_cosmwasm_voucher.wasm" -o "$out/$artifact.wasm"
         cargo run --locked --manifest-path tests/cosmwasm/replay/Cargo.toml -- \
             "$out/$artifact.wasm" tests/voucher_cases.csv > "$out/$artifact.json"
+        if [[ $profile == size ]]; then
+            cargo run --locked --manifest-path tests/cosmwasm/replay/Cargo.toml -- \
+                "$out/$artifact.wasm" tests/voucher_holdout.csv > "$out/$artifact-holdout.json"
+        fi
     done
 done
 

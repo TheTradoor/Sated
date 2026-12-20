@@ -1,4 +1,6 @@
 """Name resolution, type checking and acyclic call graph validation."""
+from difflib import get_close_matches
+
 from .syntax import SatedError, MAX_DEPTH, MAX_INTEGER, Parser, element_type
 
 
@@ -92,7 +94,9 @@ def check(functions):
             raise SatedError(f"{ty} has no member '{op}'", expr.at)
         if expr.kind == "name":
             if op not in env:
-                raise SatedError(f"unknown value '{op}'", expr.at)
+                similar = get_close_matches(op, env, n=1, cutoff=0.75)
+                hint = f"; did you mean '{similar[0]}'?" if similar else ""
+                raise SatedError(f"unknown value '{op}'{hint}", expr.at)
             return env[op]
         if expr.kind == "literal":
             if op in ("true", "false"):
