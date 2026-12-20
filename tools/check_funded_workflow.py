@@ -7,8 +7,8 @@ import subprocess
 import sys
 import tempfile
 
-from build_funded_move import HANDWRITTEN, HOST, ROOT, SOURCE, emit, package
-from compare_funded_cw import EXTRA_RUST_PORTS, FIXED, RUST_PORTS
+from build_funded_move import DEFAULT_TRANSITION, HANDWRITTEN, HOST, ROOT, SOURCE, emit, load_funded_policy, package
+from compare_funded_cw import EXTRA_RUST_PORTS, FIXED, RUST_PORTS, TRANSFER_PORT
 from compare_funded_move import load_protocol
 from compare_move import local_cli
 
@@ -31,22 +31,46 @@ def count_lines(source):
     return sum(bool(line.strip()) and not line.lstrip().startswith("//") for line in source.splitlines())
 
 
-def check_move(work, framework, policies):
+def check_move(work, framework, policies, ingresses):
     pkg = work / "move"
     package(pkg, framework, "0xcafe", policies["sated_base"])
     src = pkg / "sources/two_approvals.move"
     src.unlink()
     tests = pkg / "tests"
     tests.mkdir()
-    for name, policy in policies.items():
+    total = 0
+    modules = {name: (policy, DEFAULT_TRANSITION) for name, policy in policies.items()}
+    modules.update(ingresses)
+    for name, (policy, transition) in modules.items():
         module = "release_addr::" + name
         host = HOST.read_text().replace("release_addr::two_approvals", module).replace("    // POLICY", policy)
+        host = host.replace("        // TRANSITION", transition)
         wrapper = "    #[test_only]\n    public fun probe(s: u8, a: bool, b: bool): u8 { sated_rule(s,a,b) }\n"
+        if name in ingresses:
+            wrapper = """    #[test_only]
+    struct Routing has drop { state: u8, first: address, second: address }
+    #[test_only]
+    fun route(caller: &signer, escrow: &mut Routing) {
+""" + transition + """
+        escrow.state = next;
+    }
+    #[test_only]
+    public fun probe(s: u8, a: bool, b: bool): u8 {
+        let escrow = Routing { state: s, first: @0x11, second: @0x22 };
+        let address = if (a) { @0x11 } else if (b) { @0x22 } else { @0x33 };
+        let actor = aptos_framework::account::create_signer_for_test(address);
+        route(&actor, &mut escrow);
+        escrow.state
+    }
+"""
         (pkg / "sources" / (name + ".move")).write_text(host.rstrip().removesuffix("}") + wrapper + "}\n")
         for chunk in range(8):
             lines = [f"#[test_only]\nmodule release_addr::{name}_cases_{chunk} {{", f"    use {module};"]
             for index in range(chunk * 128, (chunk + 1) * 128):
                 args = INPUTS[index]
+                if name in ingresses and args[1] and args[2]:
+                    continue  # Distinct configured addresses cannot both equal one caller.
+                total += 1
                 expected = answer(args, name.endswith("_changed"))
                 attr = "#[test]" if expected is not None else f"#[test, expected_failure(abort_code = 1, location = {module})]"
                 call = f"{name}::probe({args[0]}, {str(args[1]).lower()}, {str(args[2]).lower()})"
@@ -54,7 +78,6 @@ def check_move(work, framework, policies):
                 lines += [f"    {attr}", f"    fun input_{index}() {{ {body} }}"]
             (tests / f"{name}_{chunk}.move").write_text("\n".join(lines + ["}"]) + "\n")
     proc = local_cli("move", "test", "--package-dir", pkg)
-    total = len(INPUTS) * len(policies)
     if proc.returncode or f"Total tests: {total}; passed: {total}; failed: 0" not in proc.stdout:
         raise ValueError("Move typed decisions failed\n" + (proc.stderr + proc.stdout)[-6000:])
 
@@ -89,8 +112,8 @@ def main():
     parser.add_argument("framework", type=Path)
     opts = parser.parse_args()
     load_protocol()
-    paths = {"sated": SOURCE, "move": HANDWRITTEN, **{k: FIXED / (k + ".rs") for k in (*RUST_PORTS, *EXTRA_RUST_PORTS)}}
-    move, rust, effort = {}, {}, {}
+    paths = {"sated": SOURCE, "move": HANDWRITTEN, **{k: FIXED / (k + ".rs") for k in (*RUST_PORTS, *EXTRA_RUST_PORTS, TRANSFER_PORT)}}
+    move, rust, effort, ingresses = {}, {}, {}, {}
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         for port, path in paths.items():
@@ -110,17 +133,20 @@ def main():
                     temp = work / (name + ".sated")
                     temp.write_text(code)
                     move[name] = emit(temp)
+                    ingresses["address_" + version] = load_funded_policy(temp)
                     rust[name] = subprocess.check_output([sys.executable, "-m", "sated", "emit-rust", temp,
                                                           "approve", "--stateful"], cwd=ROOT, text=True)
                 elif port == "move":
                     move[name] = code
                 else:
                     rust[name] = code
-        check_move(work, opts.framework, move)
+        check_move(work, opts.framework, move, ingresses)
         check_rust(work, rust)
     print(json.dumps({"task": "first role must start", "typed_inputs_per_version": len(INPUTS),
                       "original_admitted": len(ADMITTED), "changed_admitted": len(ADMITTED) - 1,
-                      "move_policy_decisions": len(INPUTS) * len(move), "rust_policy_decisions": len(INPUTS) * len(rust),
+                      "move_policy_decisions": len(INPUTS) * len(move),
+                      "move_address_decisions": sum(not (a and b) for _, a, b in INPUTS) * len(ingresses),
+                      "rust_policy_decisions": len(INPUTS) * len(rust),
                       "policy_edits": effort, "sated_port_policy_edits": 0,
                       "policy_files_for_change_on_aptos_and_cosmwasm": {"sated": 1, "handwritten_move_and_rust": 2},
                       "shared_adapters": {p.relative_to(ROOT).as_posix(): count_lines(p.read_text()) for p in

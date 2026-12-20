@@ -1,0 +1,40 @@
+module release_addr::two_approvals {
+    use std::signer;
+    use aptos_framework::fungible_asset::Metadata;
+    use aptos_framework::object::{Self, ExtendRef};
+    use aptos_framework::primary_fungible_store;
+
+    // Experimental primary-store custody. Only this module can borrow the signer capability.
+    const E_APPROVAL: u64 = 1;
+    const E_CONFIG: u64 = 2;
+    const E_EXISTS: u64 = 3;
+    const E_MISSING: u64 = 4;
+    struct Escrow has key {
+        first: address, second: address, payee: address, state: u8,
+        vault: ExtendRef, remaining: u64,
+    }
+
+    // POLICY
+
+    public entry fun open(funder: &signer, first: address, second: address, payee: address, amount: u64) {
+        assert!(amount > 0 && first != @0x0 && second != @0x0 && payee != @0x0, E_CONFIG);
+        assert!(first != second && first != payee && second != payee, E_CONFIG);
+        assert!(!exists<Escrow>(signer::address_of(funder)), E_EXISTS);
+        let vault = object::create_unique_onchain_signer();
+        let owner = vault.address_from_extend_ref();
+        assert!(owner != first && owner != second && owner != payee && owner != signer::address_of(funder), E_CONFIG);
+        primary_fungible_store::transfer(funder, object::address_to_object<Metadata>(@aptos_fungible_asset), owner, amount);
+        move_to(funder, Escrow { first, second, payee, state: 0, vault, remaining: amount });
+    }
+
+    public entry fun approve(caller: &signer, funder: address) acquires Escrow {
+        assert!(exists<Escrow>(funder), E_MISSING);
+        let escrow = borrow_global_mut<Escrow>(funder);
+        // TRANSITION
+        escrow.state = next;
+        if (next == 3) {
+            primary_fungible_store::transfer(&escrow.vault.generate_signer_for_extending(), object::address_to_object<Metadata>(@aptos_fungible_asset), escrow.payee, escrow.remaining);
+            escrow.remaining = 0
+        }
+    }
+}

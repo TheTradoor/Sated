@@ -7,10 +7,14 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from build_funded_move import HANDWRITTEN, ROOT, emit, package
+from build_funded_move import DEFAULT_TRANSITION, HANDWRITTEN, HOST, ROOT, load_funded_policy, package
+from funded_profile import historical
 from compare_move import aptos, fixture_accounts, local_cli
 
 FIXED = ROOT / "tests/funded"
+PRIMARY_STORE = ROOT / "tests/move/funded_primary_store.move.in"
+FUSED_MOVE = ROOT / "tests/move/funded_fused.move.in"
+STATE_FIRST_MOVE = ROOT / "tests/move/funded_state_first.move.in"
 ACTORS = ("funder", "first", "second", "payee", "other")
 INITIAL = 1_000_000_000
 PRICE = 100
@@ -30,9 +34,15 @@ def load_protocol():
 
 
 def transaction(session, keys, addresses, sender, action, *args):
-    return aptos("move", action, "--session", session, "--assume-yes", "--sender-account",
+    receipt = aptos("move", action, "--session", session, "--assume-yes", "--sender-account",
                  addresses[sender], "--private-key-file", keys[sender], "--gas-unit-price", str(PRICE),
                  "--max-gas", "200000", *args)
+    index = json.loads((session / "config.json").read_text())["ops"] - 1
+    operation, = (path for path in session.iterdir() if path.name.startswith(f"[{index}] "))
+    fee = json.loads((operation / "summary.json").read_text())["execute_transaction"]["fee_statement"]
+    if fee["total_charge_gas_units"] != receipt["gas_used"]:
+        raise ValueError("offline fee statement differs from receipt")
+    return {**receipt, "fees": fee}
 
 
 def outcome(receipt, code=None):
@@ -54,11 +64,11 @@ def wallets(session, addresses):
     return result
 
 
-def replay(port, work, framework, keys, addresses, policy, config, cases):
+def replay(port, work, framework, keys, addresses, policy, config, cases, *, host=HOST, transition=DEFAULT_TRANSITION):
     funder = addresses["funder"]
     pkg = work / "package"
     work.mkdir()
-    package(pkg, framework, funder, policy)
+    package(pkg, framework, funder, policy, host=host, transition=transition)
     base = work / "genesis"
     aptos("move", "sim", "init", "--path", base)
     for address in addresses.values():
@@ -100,7 +110,8 @@ def replay(port, work, framework, keys, addresses, policy, config, cases):
         invalid[case] = rec["gas_used"]
 
     result = {"module_bytes": len(binary), "module_sha256": hashlib.sha256(binary).hexdigest(),
-              "publish_gas": deploy["gas_used"], "invalid_open_gas": invalid, "open_gas": {}}
+              "publish_gas": deploy["gas_used"], "publish_fees": deploy["fees"], "invalid_open_gas": invalid,
+              "open_gas": {}, "open_fees": {}}
     # Separate lifecycle checks do not enter the frozen primary or holdout scores.
     guard_session = shutil.copytree(base, work / "lifecycle")
     before = wallets(guard_session, addresses)
@@ -120,6 +131,32 @@ def replay(port, work, framework, keys, addresses, policy, config, cases):
     if saved != resource(guard_session) or wallets(guard_session, addresses) != before:
         raise ValueError("duplicate opening changed escrow or funds")
     result["lifecycle_gas"] = {"missing_escrow": missing["gas_used"], "duplicate_open": duplicate["gas_used"]}
+    if host == PRIMARY_STORE:
+        # The vault address can receive unsolicited APT. Pay only the escrowed principal.
+        vault = saved["vault"]["self"]
+        snapshot = {**addresses, "vault": vault}
+        before["vault"] = 1
+        donation = transaction(guard_session, keys, addresses, "other", "run",
+                               "--function-id", "0x1::aptos_account::transfer", "--args",
+                               "address:" + vault, "u64:7")
+        outcome(donation)
+        before["other"] -= 7 + PRICE * donation["gas_used"]
+        before["vault"] += 7
+        if resource(guard_session) != saved or wallets(guard_session, snapshot) != before:
+            raise ValueError("unsolicited APT changed recorded principal or wallet totals")
+        for who, state in (("first", 1), ("second", 3)):
+            approval = transaction(guard_session, keys, addresses, who, "run", "--function-id", prefix + "approve",
+                                   "--args", "address:" + funder)
+            outcome(approval)
+            before[who] -= PRICE * approval["gas_used"]
+            if state == 3:
+                before["payee"] += 1
+                before["vault"] -= 1
+            stored = {**saved, "state": state, "remaining": "0" if state == 3 else "1"}
+            if resource(guard_session) != stored or wallets(guard_session, snapshot) != before:
+                raise ValueError("surplus changed fixed payout")
+        result["surplus_control"] = {"principal_octas": 1, "donated_octas": 7,
+                                     "remaining_vault_octas": wallets(guard_session, {"vault": vault})["vault"]}
     for cohort, rows in cases.items():
         receipts = result[cohort] = []
         for group in dict.fromkeys(row["sequence"] for row in rows):
@@ -128,10 +165,22 @@ def replay(port, work, framework, keys, addresses, policy, config, cases):
             initial = fund(session, "first", "second", "payee", amount)
             outcome(initial)
             result["open_gas"][group] = initial["gas_used"]
+            result["open_fees"][group] = initial["fees"]
             expected = setup_wallets.copy()
             expected["funder"] -= amount + PRICE * initial["gas_used"]
             original = {"first": addresses["first"], "second": addresses["second"], "payee": addresses["payee"],
                         "state": 0, "funds": {"value": str(amount)}}
+            vault = None
+            if host == PRIMARY_STORE:
+                initialized = resource(session)
+                vault = initialized["vault"]["self"]
+                result.setdefault("vault_addresses", {})[group] = vault
+                if vault in addresses.values() or int(vault, 16) == 0:
+                    raise ValueError("vault must be a separate account")
+                del original["funds"]
+                original.update(vault={"self": vault}, remaining=str(amount))
+                if wallets(session, {"vault": vault})["vault"] != amount:
+                    raise ValueError("vault did not receive the deposit")
             if resource(session) != original or wallets(session, addresses) != expected:
                 raise ValueError((port, group, "funded setup did not match", resource(session)))
             previously_paid = 0
@@ -152,9 +201,15 @@ def replay(port, work, framework, keys, addresses, policy, config, cases):
                 locked = amount * (1 - paid)
                 stored = resource(session)
                 actual = wallets(session, addresses)
-                if stored != {**original, "state": state, "funds": {"value": str(locked)}} or actual != expected:
+                if vault is not None:
+                    observed_locked = wallets(session, {"vault": vault})["vault"]
+                    balance_field = {"remaining": str(locked)}
+                else:
+                    observed_locked = int(stored["funds"]["value"])
+                    balance_field = {"funds": {"value": str(locked)}}
+                if observed_locked != locked or stored != {**original, "state": state, **balance_field} or actual != expected:
                     raise ValueError((port, row, actual, expected, stored))
-                receipts.append({**row, "gas": rec["gas_used"], "status": rec["vm_status"], "locked_octas": locked,
+                receipts.append({**row, "gas": rec["gas_used"], "fees": rec["fees"], "status": rec["vm_status"], "locked_octas": observed_locked,
                                  "paid_octas": paid * amount, "wallets_octas": actual})
     return result
 
@@ -162,14 +217,21 @@ def replay(port, work, framework, keys, addresses, policy, config, cases):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("framework", type=Path)
-    parser.add_argument("--artifact-dir", type=Path, help="save both verified Move modules")
+    parser.add_argument("--artifact-dir", type=Path, help="save the verified Move modules")
+    parser.add_argument("--primary-store", action="store_true",
+                        help="measure experimental APT primary-store custody with the same two policies")
     args = parser.parse_args()
+    host = PRIMARY_STORE if args.primary_store else HOST
     config, cases = load_protocol()
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         keys, addresses = fixture_accounts(folder, ACTORS)
-        results = {port: replay(port, folder / port, args.framework, keys, addresses, policy, config, cases)
-                   for port, policy in (("sated", emit()), ("move", HANDWRITTEN.read_text()))}
+        kernel, ingress = load_funded_policy()
+        ports = [("sated", kernel, host, ingress), ("move", HANDWRITTEN.read_text(), host, DEFAULT_TRANSITION)]
+        if not args.primary_store:
+            ports.extend([("fused_move", None, FUSED_MOVE, None), ("state_first_move", None, STATE_FIRST_MOVE, None)])
+        results = {port: replay(port, folder / port, args.framework, keys, addresses, policy, config, cases, host=adapter,
+                                transition=call) for port, policy, adapter, call in ports}
         if args.artifact_dir:
             args.artifact_dir.mkdir(parents=True, exist_ok=True)
             for port in results:
@@ -179,13 +241,25 @@ def main():
                 if hashlib.sha256(data).hexdigest() != results[port]["module_sha256"]:
                     raise ValueError("rebuilt module differs from the published artifact")
                 dest.write_bytes(data)
+    def compare(cohort, control):
+        deltas = [a["gas"] - b["gas"] for a, b in zip(results["sated"][cohort], results[control][cohort], strict=True)]
+        return {"wins": sum(x < 0 for x in deltas), "ties": deltas.count(0), "losses": sum(x > 0 for x in deltas),
+                "gas_delta": sum(deltas)}
+
     for cohort in cases:
-        deltas = [a["gas"] - b["gas"] for a,b in zip(results["sated"][cohort], results["move"][cohort], strict=True)]
-        results[cohort + "_comparison"] = {"wins": sum(x<0 for x in deltas), "ties": deltas.count(0),
-                                           "losses": sum(x>0 for x in deltas), "gas_delta": sum(deltas)}
+        results[cohort + "_comparison"] = compare(cohort, "move")
+    if "fused_move" in results:
+        for port in ("fused_move", "state_first_move"):
+            results[port + "_comparisons"] = {cohort: compare(cohort, port) for cohort in cases}
+    keys = ("sequence", "actor", "calls", "accepted", "state", "paid")
+    results["pr20"] = {port: historical("move", {
+        cohort: [(",".join(r[k] for k in keys), r["gas"]) for r in results[port][cohort]]
+        for cohort in cases}, size=results[port]["module_bytes"], opens=results[port]["open_gas"],
+        publish=results[port]["publish_gas"]) for port, *_ in ports}
     version = local_cli("--version")
     version.check_returncode()
     results["cli"] = version.stdout.strip()
+    results["custody"] = "primary_store" if args.primary_store else "coin"
     print(json.dumps(results, indent=2))
 
 

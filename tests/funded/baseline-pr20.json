@@ -1,0 +1,88 @@
+{
+  "commit": "f376a0db36c31480f222ff2de02a9caa469d3e6f",
+  "run": 50690496344,
+  "report_sha256": {
+    "funded-move.json": "984882501945cf67bb9552eeef8df8fb728a563272f765c90f3fc9aaaa709415",
+    "funded-cw.json": "20fe8c6889d3a81a64de8b98bd822d7edfc48b284238afefa5f79c4a773d2df6"
+  },
+  "move": {
+    "bytes": 967,
+    "sha256": "8a6039f3e7087a9dce9e7d5f4648dbf40b74b607010a958eb7d5edf866711741",
+    "publish": 20211,
+    "open": {
+      "forward": 4890,
+      "reverse": 4890,
+      "minimal": 4890,
+      "large": 4890
+    },
+    "primary": {
+      "forward,other,1,0,0,0": 4965,
+      "forward,first,1,1,1,0": 4962,
+      "forward,first,1,0,1,0": 39,
+      "forward,second,2,0,1,0": 5030,
+      "forward,second,1,1,3,1": 108,
+      "forward,first,1,0,3,1": 39,
+      "forward,second,1,0,3,1": 39,
+      "reverse,second,2,0,0,0": 4966,
+      "reverse,second,1,1,2,0": 40,
+      "reverse,other,1,0,2,0": 4965,
+      "reverse,first,2,0,2,0": 5030,
+      "reverse,first,1,1,3,1": 108,
+      "reverse,second,1,0,3,1": 39
+    },
+    "holdout": {
+      "minimal,first,2,0,0,0": 4966,
+      "minimal,second,1,1,2,0": 4962,
+      "minimal,second,1,0,2,0": 39,
+      "minimal,other,2,0,2,0": 4965,
+      "minimal,first,1,1,3,1": 108,
+      "minimal,payee,1,0,3,1": 4965,
+      "large,payee,1,0,0,0": 4965,
+      "large,first,1,1,1,0": 4962,
+      "large,second,2,0,1,0": 5030,
+      "large,other,1,0,1,0": 4965,
+      "large,second,1,1,3,1": 108,
+      "large,second,2,0,3,1": 39
+    }
+  },
+  "cosmwasm": {
+    "winner": "bit_mask-speed-converge",
+    "bytes": 154731,
+    "sha256": "c27ecaddfdbdf750fabdca0f736264d6205a9bf7465b125184bd25cf43fd0bd2",
+    "open": {
+      "forward": 29975607,
+      "reverse": 29975607,
+      "large": 29975607,
+      "minimal": 29664092
+    },
+    "primary": {
+      "forward,other,1,0,0,0": 19755932,
+      "forward,first,1,1,1,0": 26077524,
+      "forward,first,1,0,1,0": 20077012,
+      "forward,second,2,0,1,0": 50371126,
+      "forward,second,1,1,3,1": 30294114,
+      "forward,first,1,0,3,1": 20077012,
+      "forward,second,1,0,3,1": 20077012,
+      "reverse,second,2,0,0,0": 46154536,
+      "reverse,second,1,1,2,0": 26077524,
+      "reverse,other,1,0,2,0": 19768007,
+      "reverse,first,2,0,2,0": 50371126,
+      "reverse,first,1,1,3,1": 30294114,
+      "reverse,second,1,0,3,1": 20077012
+    },
+    "holdout": {
+      "minimal,first,2,0,0,0": 45645016,
+      "minimal,second,1,1,2,0": 25741514,
+      "minimal,second,1,0,2,0": 19903502,
+      "minimal,other,2,0,2,0": 19594497,
+      "minimal,first,1,1,3,1": 29795609,
+      "minimal,payee,1,0,3,1": 19594497,
+      "large,payee,1,0,0,0": 19755932,
+      "large,first,1,1,1,0": 26077524,
+      "large,second,2,0,1,0": 50371126,
+      "large,other,1,0,1,0": 19768007,
+      "large,second,1,1,3,1": 30294114,
+      "large,second,2,0,3,1": 20077012
+    }
+  }
+}

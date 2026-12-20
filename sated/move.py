@@ -25,9 +25,10 @@ def move_kernel(program):
     flags = two_flag_set(cases, fn.parameters, fn.returns)
     if flags is not None:
         state, first, second = flags
+        lines[0] = "inline " + lines[0]
         lines.extend([f"    assert!(x{first} != x{second}, 1);",
                       f"    let role = if (x{first}) {{ 1u8 }} else {{ 2u8 }};",
-                      f"    assert!(x{state} <= 2 && ((x{state} & role) == 0), 1);",
+                      f"    assert!((x{state} & (252 | role)) == 0, 1);",
                       f"    x{state} | role", "}", ""])
         return "\n".join(lines)
     arms = boolean_arms(cases, fn.parameters)
