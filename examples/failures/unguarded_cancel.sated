@@ -1,0 +1,8 @@
+// With 255 seats already open, returning one more breaks the helper's rule.
+import "../booking.sated" as booking;
+
+fn cancel(open: u8, booked: bool) -> u8
+    ensures if booked { result > open } else { result == open };
+{
+    if booked { booking.return_seat(open) } else { open }
+}
