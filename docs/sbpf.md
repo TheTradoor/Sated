@@ -73,6 +73,21 @@ python tools/profile_liquidity.py /tmp/sated-results --checkout /tmp/sated-befor
 python tools/profile_liquidity.py /tmp/sated-results
 ```
 
-Each dispatcher also runs 1,843 transactions covering independent oracle inputs, rejection and rollback, exact vault boundaries, read-only accounts, account count, word-by-word owner mismatch and malformed lengths. The wide-arithmetic runner checks 9,000 transactions against Rust checked arithmetic. Another 3,120 transactions exercise division by zero, normalization distances, quotient-digit correction, and quotients that cross the 64-bit boundary. These measurements cover this ABI and these programs in LiteSVM. They do not constitute a formal equivalence proof or a mainnet deployment.
+Each dispatcher also runs 1,852 transactions covering independent oracle inputs, rejection and rollback, exact vault boundaries, read-only accounts, account count, word-by-word owner mismatch and malformed lengths. The wide-arithmetic runner checks 9,000 transactions against Rust checked arithmetic. Another 3,120 transactions exercise division by zero, normalization distances, quotient-digit correction, and quotients that cross the 64-bit boundary. These measurements cover this ABI and these programs in LiteSVM. They do not constitute a formal equivalence proof or a mainnet deployment.
 
 [Rootbit challenge and acceptance rules](https://github.com/SrMessiSOL/rootbit/blob/d628b6d3c8772499547fdf7df4c02d4a55c21a1f/CHALLENGE.md) · [Pinned release results](https://github.com/SrMessiSOL/rootbit/blob/d628b6d3c8772499547fdf7df4c02d4a55c21a1f/compare/REPORT.md) · [Platform-tools v1.57](https://github.com/anza-xyz/platform-tools/releases/tag/v1.57)
+
+## Prove liquidity rounding
+
+Run these commands from the release kit with the pinned Lean toolchain on PATH.
+
+```sh
+sated prove examples/solana/liquidity_proof.sated muldiv --witness 5 7 3
+sated prove examples/solana/liquidity_proof.sated muldiv_up --witness 5 7 3
+sated prove examples/solana/liquidity_proof.sated add_liquidity \
+  --witness '{"op":5,"a":6,"b":5,"c":4,"d":3,"e":7,"f":10,"g":0,"h":0,"i":0}'
+```
+
+The contract imports the functions used by the wide-word ABI and the finance dispatcher. For a product `n` and positive divisor `d`, the floor result `q` satisfies `q*d ≤ n` and `n - q*d < d`. The ceiling result adds one to the floor exactly when the remainder is nonzero. Both helpers widen the factors to `u128` and check that the rounded result fits `u64`.
+
+For opcode 5, `a,b` are the offered amounts, `c,d` are the reserves, `e` is the share supply, and `f` is the minimum acceptable share count. The proof requires positive supply and at least one active reserve. Each active share quote must fit a word, be positive, and meet the minimum. On that domain the actual function returns the smaller active floor quote, rounds each asset debit up, and stays within both offered amounts. The example above issues 10 shares and debits 6 and 5. Add `--emit-lean` to replay the generated source theorem. The sBPF replay independently exercises the compiled dispatcher, including rejected inputs.
