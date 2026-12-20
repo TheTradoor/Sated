@@ -1,0 +1,5 @@
+// Widen before adding so every byte input can be doubled.
+fn double(value: u8) -> u16 {
+    let wide = value.u16;
+    wide + wide
+}

@@ -1,0 +1,4 @@
+{"source":"../src/main.sated","function":"double"}
+{"name":"zero stays zero","args":["0"],"expect":0}
+{"name":"double twenty-one","args":["21"],"expect":42}
+{"name":"double the largest byte","args":["255"],"expect":510}
