@@ -24,6 +24,7 @@ for op in add sub mul div rem muldiv muldiv_up muldiv_strict pow_scaled; do
 done
 (cd "$out/wide" && "$CARGO_TARGET_DIR/release/wide") | tee "$out/wide.log"
 cd "$out"
+"$CARGO_TARGET_DIR/release/sated_accounts" wide/div.so --division | tee division.log
 python "$root/tools/sbpf_edges.py" "$oracle" > edges.csv
 for impl in c rootbit; do
     "$CARGO_TARGET_DIR/release/sated_accounts" "bin/$impl/full.so" edges.csv
@@ -38,3 +39,4 @@ for batch in . development; do
     done
 done
 python "$root/tools/sbpf_score.py" "$baseline" "$out" | tee report.json
+python "$root/tools/profile_liquidity.py" "$out" | tee liquidity-profile.json

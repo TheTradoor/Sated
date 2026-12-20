@@ -30,7 +30,7 @@ class Commands(unittest.TestCase):
     def test_public_commands(self):
         file = "examples/vault.sated"
         self.call(BASE + ["check", file], 0, "1 function(s)")
-        self.call(BASE + ["--version"], 0, "Sated 0.1.0-alpha.17")
+        self.call(BASE + ["--version"], 0, "Sated 0.1.0-alpha.18")
         self.call(BASE + ["run", file, "withdraw", "100", "40"], 0, "60\n")
         self.call(BASE + ["run", file, "withdraw", "10", "11"], 1, "precondition failed")
         self.call(BASE + ["verify", file], 0, "32640 admitted, 32896 excluded, 65536 total")

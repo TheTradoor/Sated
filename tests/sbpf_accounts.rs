@@ -11,7 +11,6 @@ use solana_transaction_error::TransactionError;
 
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let vectors = std::fs::read_to_string(&args[1]).unwrap();
     let pid = Address::from([42; 32]);
     let key = Address::new_unique();
     let payer = Keypair::new();
@@ -41,6 +40,34 @@ fn main() {
         count += 1;
     };
     let rw = || vec![AccountMeta::new(key, false)];
+    if args[1] == "--division" {
+        // Test every possible normalization distance of a two-digit denominator.
+        // High words around d exercise both fitting and full-width quotients.
+        let mut divisors = vec![0, 1, 2, (1 << 32) - 1, 1 << 32, u64::MAX as u128,
+                                1 << 64, (1 << 64) + 1, u128::MAX];
+        for bit in 32..64 {
+            divisors.extend([(1u128 << bit) - 1, 1u128 << bit, (1u128 << bit) + 1]);
+        }
+        // With high = d-1 the first quotient digit estimate can be base + 1
+        // while the correct digit is base - 1.
+        divisors.push(0x80000000ffffffff);
+        divisors.sort_unstable();
+        divisors.dedup();
+        for d in divisors {
+            let word = d as u64;
+            for hi in [0, 1, word.saturating_sub(1), word, word.saturating_add(1), u64::MAX] {
+                for lo in [0, 1, u32::MAX as u64, 1u64 << 63, u64::MAX] {
+                    let a = (u128::from(hi) << 64) | u128::from(lo);
+                    let expected = a.checked_div(d).map(|q| q.to_le_bytes().to_vec());
+                    let input = [a.to_le_bytes(), d.to_le_bytes()].concat();
+                    run(&format!("{a}/{d}"), pid, 16, rw(), input, expected);
+                }
+            }
+        }
+        println!("{count} checked u128 division transactions");
+        return;
+    }
+    let vectors = std::fs::read_to_string(&args[1]).unwrap();
     for line in vectors.lines() {
         let n: Vec<u64> = line.split(',').map(|s| s.parse().unwrap()).collect();
         assert_eq!(n.len(), 16);

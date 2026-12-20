@@ -27,33 +27,52 @@ bash tools/test_sbpf.sh /tmp/rootbit /tmp/lean-rattle "$SATED_PLATFORM_TOOLS" /t
 
 The 140,000-case release replay produced the following mean CU. A second run uses the upstream development seeds. Both runs include 10,000 distinct successful inputs per operation. The machine-readable report contains paired wins, ties and losses, P95 and maximum for each operation on both corpora.
 
-| Operation | Sated | Rootbit |
-|---|---:|---:|
-| Wallet allowance | 262.341 | 112.261 |
-| Receipt claim | 971.054 | 234.116 |
-| Input-fee swap | 1,211.919 | 416.309 |
-| Output-fee swap | 1,217.618 | 418.701 |
-| Add liquidity | 2,095.737 | 471.224 |
-| Remove liquidity | 1,093.226 | 251.851 |
-| Pump purchase | 994.418 | 465.592 |
-| Fee schedule | 2,104.760 | 471.424 |
-| Vesting | 124.789 | 67.770 |
-| Vault coverage | 54.000 | 68.000 |
-| Rent transition | 88.495 | 73.749 |
-| Compute budget | 104.684 | 95.343 |
-| Leader priority | 134.000 | 120.500 |
-| Block admission | 85.555 | 71.858 |
+| Operation | Sated before | Sated now | Rootbit v2.3 |
+|---|---:|---:|---:|
+| Wallet allowance | 262.341 | 138.841 | 112.261 |
+| Receipt claim | 971.054 | 319.635 | 234.116 |
+| Input-fee swap | 1,211.919 | 507.849 | 416.309 |
+| Output-fee swap | 1,217.618 | 515.482 | 418.701 |
+| Add liquidity | 2,095.737 | 656.505 | 471.224 |
+| Remove liquidity | 1,093.226 | 344.922 | 251.851 |
+| Pump purchase | 994.418 | 497.089 | 465.592 |
+| Fee schedule | 2,104.760 | 901.689 | 471.424 |
+| Vesting | 124.789 | 121.225 | 67.770 |
+| Vault coverage | 54.000 | 54.000 | 68.000 |
+| Rent transition | 88.495 | 92.507 | 73.749 |
+| Compute budget | 104.684 | 105.932 | 95.343 |
+| Leader priority | 134.000 | 134.000 | 120.500 |
+| Block admission | 85.555 | 93.555 | 71.858 |
 
-| Across all 140,000 release cases | Sated | Rootbit |
-|---|---:|---:|
-| Mean CU | 753.043 | 238.478 |
-| P95 CU | 2,293 | 488 |
-| Max CU | 12,091 | 2,334 |
-| ELF bytes | 15,672 | 10,216 |
-| Paired wins / ties / losses | 10,000 / 0 / 130,000 | 130,000 / 0 / 10,000 |
+| Across all 140,000 release cases | Sated before | Sated now | Rootbit v2.3 |
+|---|---:|---:|---:|
+| Mean CU | 753.043 | 320.231 | 238.478 |
+| P95 CU | 2,293 | 699 | 488 |
+| Max CU | 12,091 | 4,325 | 2,334 |
+| ELF bytes | 15,672 | 12,256 | 10,216 |
 
-Vault coverage took 54 CU on every input in both corpora. Rootbit took 68 on the same inputs. The largest gap in this build is in operations using wide division. The Sated ELF digest is `1c705b517130a3d4b3bfa522814f0aaa5b778dfd1adf72c71c1a6f70f6ebaaed`.
+Sated beats Rootbit on all 10,000 vault inputs and trails on the other 130,000 release inputs. Vault costs exactly 54 CU for Sated and 68 for Rootbit on every input in both corpora. Three operations cost more than the prior Sated build on the release corpus. Rent transition adds 4.012 CU on average, compute budget adds 1.247 and block admission adds 8.000. The new ELF digest is `821f673505cea6a124823ac2852dc474f60c85a5154ecd09bf07704b564cc6a1`.
 
-Each dispatcher also runs 1,843 transactions covering independent oracle inputs, rejection and rollback, exact vault boundaries, read-only accounts, account count, word-by-word owner mismatch and malformed lengths. The separate wide-arithmetic runner checks 9,000 transactions against Rust checked arithmetic. These measurements cover this ABI and these programs in LiteSVM. They do not constitute a formal equivalence proof or a mainnet deployment.
+## Where add_liquidity spent its time
+
+A deposit computes up to two floor ratios to choose the minted shares and two ceiling ratios to charge each asset. We traced every 101st opcode-5 case on the release corpus, starting at case 0. The same 100 inputs used 210,864 CU on commit `6dd8765`. The 396 calls to the compiler runtime's wide division consumed 177,332 CU including callees (84.1%). The register trace accounts for every metered instruction. Stripping the trace build reproduces the measured ELF byte for byte.
+
+The sBPF backend now uses a native word divide when the dividend and divisor fit a word. For a wider dividend and a word divisor it computes the upper quotient and remainder, then divides the remaining word pair in base 2³². Larger divisors keep the existing full-width implementation. The same sample now uses 65,481 CU in total. Of those, 32,759 instructions ran inside the word-pair helper. Single-word division and inlined checks are counted in the caller.
+
+| Add liquidity | Old mean CU | New mean CU | Old → new P95 | Old → new max |
+|---|---:|---:|---:|---:|
+| Release seeds | 2,095.737 | 656.505 | 2,643 → 720 | 3,065 → 766 |
+| Development seeds | 2,098.476 | 657.215 | 2,641 → 720 | 3,059 → 768 |
+
+Every one of the 20,000 paired liquidity cases improved. CI saves the new profile in `liquidity-profile.json`. To trace the previous build as well, run the following commands after the replay above. Use an empty path for the additional checkout.
+
+```sh
+git worktree add --detach /tmp/sated-before 6dd8765b690c4f3315c73b1619f8d4962b1ebb81
+(cd /tmp/sated-before && python -m sated build examples/solana/finance.sated dispatch --target sbpf -o /tmp/before.so)
+python tools/profile_liquidity.py /tmp/sated-results --checkout /tmp/sated-before --elf /tmp/before.so
+python tools/profile_liquidity.py /tmp/sated-results
+```
+
+Each dispatcher also runs 1,843 transactions covering independent oracle inputs, rejection and rollback, exact vault boundaries, read-only accounts, account count, word-by-word owner mismatch and malformed lengths. The wide-arithmetic runner checks 9,000 transactions against Rust checked arithmetic. Another 3,120 transactions exercise division by zero, normalization distances, quotient-digit correction, and quotients that cross the 64-bit boundary. These measurements cover this ABI and these programs in LiteSVM. They do not constitute a formal equivalence proof or a mainnet deployment.
 
 [Rootbit challenge and acceptance rules](https://github.com/SrMessiSOL/rootbit/blob/d628b6d3c8772499547fdf7df4c02d4a55c21a1f/CHALLENGE.md) · [Pinned release results](https://github.com/SrMessiSOL/rootbit/blob/d628b6d3c8772499547fdf7df4c02d4a55c21a1f/compare/REPORT.md) · [Platform-tools v1.57](https://github.com/anza-xyz/platform-tools/releases/tag/v1.57)

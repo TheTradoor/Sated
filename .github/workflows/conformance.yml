@@ -91,6 +91,8 @@ jobs:
           path: |
             ${{ runner.temp }}/finance/report.json
             ${{ runner.temp }}/finance/wide.log
+            ${{ runner.temp }}/finance/division.log
+            ${{ runner.temp }}/finance/liquidity-profile.json
             ${{ runner.temp }}/finance/edges.csv
             ${{ runner.temp }}/finance/bin/*/full.so
             ${{ runner.temp }}/finance/*.csv

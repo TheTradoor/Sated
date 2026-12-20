@@ -38,8 +38,8 @@ def main():
         if base_id[0] != "rootbit" or candidate_id[0] != "c":
             raise ValueError("unexpected harness slot")
         ops = {op: compare(candidate[op], base[op]) for op in base}
-        if ops["10"]["wins"] != 10_000 or ops["10"]["rootbit"]["mean"] != 68:
-            raise ValueError("vault must beat the 68 CU reference on every case")
+        if set(candidate["10"]) != {54} or set(base["10"]) != {68}:
+            raise ValueError("vault must use exactly 54 CU for Sated and 68 CU for Rootbit on every case")
         report["release" if folder == out else "development"] = {
             "inputs_sha256": hashlib.sha256((folder / "full.csv").read_bytes()).hexdigest(),
             "all": compare(sum(candidate.values(), []), sum(base.values(), [])), "operations": ops,
