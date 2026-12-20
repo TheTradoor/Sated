@@ -1,0 +1,17 @@
+#define macro CONSTRUCTOR() = takes (0) returns (0) {
+    callvalue iszero ok jumpi 0x00 0x00 revert ok:
+}
+#define macro MAIN() = takes (0) returns (0) {
+    callvalue abi_failure jumpi
+    calldatasize 0x44 eq iszero abi_failure jumpi
+    0x00 calldataload 0xe0 shr 0xd342ee0e eq iszero abi_failure jumpi
+    0x24 calldataload 0x04 calldataload
+    dup2 dup2 or 0x40 shr abi_failure jumpi
+    dup2 dup2 lt rejected jumpi
+    sub 0x00 mstore 0x20 0x00 return
+    rejected:
+        0x2283b3b2 0xe0 shl 0x00 mstore
+        0x01 0x04 mstore 0x01 0x24 mstore
+        0x44 0x00 revert
+    abi_failure: 0x00 0x00 revert
+}

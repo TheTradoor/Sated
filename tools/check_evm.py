@@ -1,6 +1,5 @@
 """Deploy actual Sated build artifacts in a local Shanghai EVM and replay scalar calls."""
 import argparse
-import ast
 from collections import Counter
 from itertools import product
 import json
@@ -11,13 +10,12 @@ import tempfile
 
 from eth_abi import decode, encode
 from eth_tester import EthereumTester, PyEVMBackend
-from eth_tester.exceptions import TransactionFailed
 from eth_utils import keccak
 from eth.vm.forks.shanghai import ShanghaiVM
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools.check_voucher_evm import replay_vouchers
+from tools.check_voucher_evm import replay_vouchers, reverted
 from sated.modules import load_project
 from sated.portable_ir import execute, lower_entry
 from sated.runtime import Fault, Limit, Machine
@@ -32,18 +30,6 @@ CODES = {"precondition": 1, "postcondition": 2, "overflow": 3, "underflow": 4,
 def cli(*args):
     return subprocess.run([sys.executable, "-m", "sated", *map(str, args)], cwd=ROOT,
                           check=True, capture_output=True, text=True).stdout
-
-
-def reverted(call):
-    try:
-        call()
-    except TransactionFailed as exc:
-        # eth-tester exposes the EVM revert buffer as the repr of a bytes object.
-        data = ast.literal_eval(str(exc))
-        if not isinstance(data, bytes):
-            raise AssertionError(f"missing EVM revert data: {exc}") from exc
-        return data
-    raise AssertionError("expected an EVM revert")
 
 
 class Replay:
@@ -175,6 +161,7 @@ fn condition(flag:bool,x:u8)->bool { (!flag || x != 0) && (flag || 5 / x >= 1) }
 fn ordered(a:u8,b:u8)->u8 {a}
 fn first()->u8 {ordered(0-1,1/0)}
 fn staged(x:u64)->u64 { (x+1u64)-1u64 }
+fn narrow_sum(a:u16,b:u16)->u8 requires a>=b; { (a-b).u8 + b.u8 }
 fn eager()->u8 { let ignored = 1%0; 0 }
 fn post(x:u8)->u8 ensures result<8; {x}
 fn compare(a:u8,b:u8)->bool {(a<=b && b>=a) || (a>b && a!=b)}
@@ -184,6 +171,7 @@ fn compare(a:u8,b:u8)->bool {(a<=b && b>=a) || (a>b && a!=b)}
             "branch": [(False, 0), (True, 0), (True, 1), (True, MAX_INTEGER["u64"])],
             "condition": list(product((True, False), (0, 1, 5))),
             "first": [()], "staged": [(1,), (MAX_INTEGER["u64"],)], "eager": [()],
+            "narrow_sum": [(256,1), (255,1), (1,2), (300,256), (511,0)],
             "post": [(7,), (8,)], "compare": [(1, 1), (2, 1), (0, 1)],
             "budget": [(False,), (True,)], "many": [tuple(range(16))]}.items():
         _, _, tx_for, check = replay.contract(path, name)

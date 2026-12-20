@@ -1,0 +1,11 @@
+// Adapters compare the authenticated sender with two distinct configured accounts.
+// State 1 records the first role, 2 the second role, and 3 marks a completed payout.
+fn approve(state: u8, first: bool, second: bool) -> u8
+    authorizes first != second;
+    requires state == 0 || (state == 1 && second) || (state == 2 && first);
+    ensures (result == 3) == ((state == 1 && second) || (state == 2 && first));
+    ensures (result == 1) == (state == 0 && first);
+    ensures (result == 2) == (state == 0 && second);
+{
+    if state == 0 { if first { 1 } else { 2 } } else { 3 }
+}

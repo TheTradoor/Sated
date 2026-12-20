@@ -13,7 +13,7 @@ module       = { importDecl }, { function | aggregate | streamDecl } ;
 importDecl   = "import", string, "as", name, ";" ;
 aggregate    = ( "record" | "variant" ), typeName, "(", params, ")" ;
 function     = "fn", name, "(", [ params ], ")", "->", type,
-               { "requires", expr, ";" }, { "ensures", expr, ";" },
+               { "authorizes", expr, ";" }, { "requires", expr, ";" }, { "ensures", expr, ";" },
                "{", { "let", name, "=", expr, ";" }, expr, "}" ;
 params       = name, ":", type, { ",", name, ":", type } ;
 listElement  = "u8" | "u16" | "bool" ;
@@ -36,7 +36,7 @@ atom         = string | number | wordLiteral | "[", listElement, ":", [expr, { "
              | "fold", name, "in", expr, "from", name, "=", expr, "{", expr, "}" ;
 ```
 
-A function ends with an expression without a semicolon. Each local binding ends with a semicolon. Branches contain one expression each. Parameter and argument lists do not accept a trailing comma. All `requires` clauses precede all `ensures` clauses.
+A function ends with an expression without a semicolon. Each local binding ends with a semicolon. Branches contain one expression each. Parameter and argument lists do not accept a trailing comma. Authorization clauses precede ordinary preconditions. Both are checked in source order before evaluating the body. The contextual `authorizes` clause names a caller policy. Stateful voucher adapters require it. A public mutation can explicitly declare `authorizes true;`. The host must supply authenticated roles. All `requires` clauses precede all `ensures` clauses.
 
 ## Local imports
 
@@ -136,7 +136,7 @@ A `PROVED` result means the generated Lean theorem holds for every input of the 
 
 An entry precondition can exclude a tuple. Once an entry is admitted, each executed call must evaluate its arguments safely, meet every callee precondition, execute the callee body safely and satisfy its postconditions. A call in an untaken branch or a skipped boolean operand consumes no budget. The generated proof checks the total against the same 4,096 function-entry budget as the interpreter. A shared helper appears once in the Lean file. The caller's proof unfolds that definition at its call sites, so an incorrect guarantee in a helper cannot justify a caller.
 
-The default witness uses zero for numbers, false for booleans and an empty string for text. A record uses those defaults field by field. For example, try `sated prove examples/validation.sated validate --witness '{"name":"José","count":"260","has_comma":true}' 7`. If it is excluded, supply an admitted tuple with `--witness`. Both the interpreter and a separate Lean theorem check it. An interpreter fault at that input reports a counterexample (exit 1). Unsupported syntax, an excluded witness, an unclosed proof, or the prover's 30-second timeout gives `INCONCLUSIVE` (exit 3). Malformed arguments and an unavailable or mismatched Lean installation give exit 2. `verify` still enumerates small domains and prints concrete counterexamples.
+The default witness uses zero for numbers, false for booleans and an empty string for text. A record uses those defaults field by field. For example, try `sated prove examples/validation.sated validate --witness '{"name":"José","count":"260","has_comma":true}' 7`. If it is excluded, supply an admitted tuple with `--witness`. Both the interpreter and a separate Lean theorem check it. An interpreter fault at that input reports a counterexample (exit 1). Unsupported syntax, an excluded witness, an unclosed proof, or exhausting the prover's time budget gives `INCONCLUSIVE` (exit 3). Lean has 30 seconds per invocation by default. Use `--timeout 90` for larger contracts. A JSON receipt records the selected budget. Malformed arguments and an unavailable or mismatched Lean installation give exit 2. `verify` still enumerates small domains and prints concrete counterexamples.
 
 Use `--emit-lean` to print the checked file on stdout. A successful proof runs at Lean trust level zero. Its axiom report must contain only standard Lean axioms from the allowlist (`propext`, `Classical.choice`, `Quot.sound`). You can check the emitted file independently with the pinned Lean installation. No Lean install is needed to run the interpreter or your compiled program.
 

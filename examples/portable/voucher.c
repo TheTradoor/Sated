@@ -12,7 +12,12 @@ static const uint8_t issuer[32] = { $issuer };
 static const uint8_t zero[32] = {0};
 
 static int equal_key(const uint8_t *a, const uint8_t *b) {
-    for (int i = 0; i < 32; i++) if (a[i] != b[i]) return 0;
+    for (unsigned i = 0; i < 32; i += sizeof(uint64_t)) {
+        uint64_t x, y;
+        __builtin_memcpy(&x, a + i, sizeof(x));
+        __builtin_memcpy(&y, b + i, sizeof(y));
+        if (x != y) return 0;
+    }
     return 1;
 }
 
@@ -39,15 +44,20 @@ uint64_t entrypoint(uint64_t *input) {
 
     uint64_t *state = (uint64_t *)voucher->data;
     uint8_t *holder = voucher->data + 8;
-    if (*state > 2 || ((*state == 0) != equal_key(holder, zero))) return 1;
-    const uint8_t *recipient = (const uint8_t *)(instruction + 1);
-    if (issuing && equal_key(recipient, zero)) return 1;
+    if (*state > 2) return 1;
     SatedContext ctx = {.remaining = $budget};
-    int next = sated_fn_transition(&ctx, (int)*state, issuing,
-                                   equal_key(actor->key, issuer), equal_key(actor->key, holder));
-    if (ctx.status) return 1;
+    int next;
     if (issuing) {
-        for (int i = 0; i < 32; i++) holder[i] = recipient[i];
+        const uint8_t *recipient = (const uint8_t *)(instruction + 1);
+        next = sated_fn_transition(&ctx, (int)*state, 1,
+                                   equal_key(actor->key, issuer), equal_key(actor->key, holder));
+        if (ctx.status || ((*state == 0) != equal_key(holder, zero)) ||
+            equal_key(recipient, zero)) return 1;
+        __builtin_memcpy(holder, recipient, 32);
+    } else {
+        next = sated_fn_transition(&ctx, (int)*state, 0,
+                                   equal_key(actor->key, issuer), equal_key(actor->key, holder));
+        if (ctx.status || ((*state == 0) != equal_key(holder, zero))) return 1;
     }
     *state = (uint64_t)next;
     return 0;

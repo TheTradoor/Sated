@@ -1,6 +1,7 @@
 """Translate acyclic Sated functions and their contracts for the pinned Lean kernel."""
 from dataclasses import dataclass
 from math import prod
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -375,7 +376,7 @@ def lean_source(functions, fn, witness):
     ])
 
 
-def check_with_lean(source, fn):
+def check_with_lean(source, fn, timeout_seconds):
     lean = shutil.which("lean")
     if not lean:
         raise SatedError(f"prove needs Lean {LEAN_VERSION} on PATH", fn.name)
@@ -386,9 +387,9 @@ def check_with_lean(source, fn):
         def run(*options):
             try:
                 return subprocess.run([lean, *options], cwd=tmp, env=env, capture_output=True,
-                                      text=True, timeout=30)
+                                      text=True, timeout=timeout_seconds)
             except subprocess.TimeoutExpired:
-                raise Limit("INCONCLUSIVE: Lean exceeded its 30-second time limit", fn.name) from None
+                raise Limit(f"INCONCLUSIVE: Lean exceeded its {timeout_seconds}-second time limit", fn.name) from None
 
         version = run("--githash")
         if version.returncode or version.stdout.strip() != LEAN_COMMIT:
@@ -400,6 +401,7 @@ def check_with_lean(source, fn):
                     "use run to replay a suspect input", fn.name)
     # Require both audited theorems, reject incomplete proofs and unexpected axioms.
     lines = checked.stdout.strip().splitlines()
+    audited = {}
     if len(lines) == 2:
         for name, line in zip(("admitted", "all_inputs"), lines):
             match = re.fullmatch(rf"'SatedProof\.{name}' (?:does not depend on any axioms|"
@@ -409,12 +411,13 @@ def check_with_lean(source, fn):
             axioms = set(match[1].split(", ")) if match[1] else set()
             if not axioms <= {"propext", "Classical.choice", "Quot.sound"}:
                 break
+            audited["SatedProof."+name] = sorted(axioms)
         else:
-            return
+            return audited
     raise Limit("INCONCLUSIVE: unexpected Lean theorem or axiom audit", fn.name)
 
 
-def prove(functions, fn, witness, emit_lean):
+def prove(functions, fn, witness, emit_lean, receipt=False, timeout_seconds=30):
     source = lean_source(functions, fn, witness)
     try:
         Machine(functions).invoke(fn, witness, verify_entry=True)
@@ -427,7 +430,15 @@ def prove(functions, fn, witness, emit_lean):
             detail = f" (result={display(error.result)})"
         args = ", ".join(map(display, witness))
         raise Fault(f"COUNTEREXAMPLE {fn.name.spelling}({args}): {error}{detail}", error.at) from None
-    check_with_lean(source, fn)
+    audited = check_with_lean(source, fn, timeout_seconds)
+    if receipt:
+        return {"status": "proved", "scope": "source contract", "entry": fn.name.text, "witness": witness,
+                "normalized_sources_sha256": functions.source_hashes,
+                "authorization_clauses": fn.authorization_count,
+                "preconditions": [{"file": c.at.file, "line": c.at.line, "column": c.at.column} for c in fn.requires],
+                "lean_version": LEAN_VERSION, "lean_commit": LEAN_COMMIT, "theorem_axioms": audited,
+                "timeout_seconds": timeout_seconds,
+                "generated_lean_sha256": hashlib.sha256(source.encode()).hexdigest()}
     if emit_lean:
         return source.rstrip()
     fields = entry_fields(functions, fn)

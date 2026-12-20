@@ -38,8 +38,8 @@ def main():
         if base_id[0] != "rootbit" or candidate_id[0] != "c":
             raise ValueError("unexpected harness slot")
         ops = {op: compare(candidate[op], base[op]) for op in base}
-        if set(candidate["10"]) != {54} or set(base["10"]) != {68}:
-            raise ValueError("vault must use exactly 54 CU for Sated and 68 CU for Rootbit on every case")
+        if max(candidate["10"]) > 54 or set(base["10"]) != {68}:
+            raise ValueError("vault must stay at or below 54 CU for Sated and at exactly 68 CU for pinned Rootbit")
         if sum(candidate["5"]) >= sum(base["5"]):
             raise ValueError("add_liquidity must beat the matched Rootbit mean on both corpora")
         # The pinned generator alternates application draws (even case IDs)
@@ -47,6 +47,8 @@ def main():
         wide = compare(candidate["5"][1::2], base["5"][1::2])
         if wide["cases"] != 5000 or wide["sated"]["p95"] > 464:
             raise ValueError("expected 5,000 full-width add_liquidity cases with P95 at or below 464 CU")
+        if any(row["wins"] != row["cases"] for row in ops.values()):
+            raise ValueError("expected strict CU wins on every matched decision in the two pinned corpora")
         ops["5"]["full_width"] = wide
         if sum(candidate["8"]) >= sum(base["8"]):
             raise ValueError("fee schedule must beat the matched Rootbit mean on each corpus")
@@ -60,6 +62,8 @@ def main():
     for name, slot in [("sated", "c"), ("rootbit", "rootbit")]:
         elf = (out / "bin" / slot / "full.so").read_bytes()
         report[name] = {"elf_bytes": len(elf), "elf_sha256": hashlib.sha256(elf).hexdigest()}
+    if report["sated"]["elf_bytes"] >= report["rootbit"]["elf_bytes"]:
+        raise ValueError("the finance release ELF must be smaller than the pinned Rootbit ELF")
     print(json.dumps(report, indent=2))
 
 

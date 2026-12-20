@@ -15,7 +15,7 @@ The dispatcher places vault coverage in the first tag branch. The compiler can o
 
 ## Replay the benchmark
 
-Check out the pinned upstream repositories, install Rust 1.100.1, and run the script in an empty output directory. The script checks the official input digest, rebuilds Rootbit and checks its per-case CU against the released data. Both candidates use the same locked LiteSVM harness. The harness calls the raw-word ABI slot `c` for Sated. Every transaction starts with 48 bytes of `0xff` and checks all 48 output bytes. The seeds, harness settings and expected values come from the upstream repositories.
+Check out the pinned upstream repositories, install Rust 1.100.1, and run the script in an empty output directory. The script checks the official input digest, rebuilds Rootbit, optimized Rust, Pinocchio and Anchor, and checks their ELF hashes and per-case CU against the release archive. The implementations use the same locked LiteSVM harness. The harness calls the raw-word ABI slot `c` for Sated. Every transaction starts with 48 bytes of `0xff` and checks all 48 output bytes. The seeds, harness settings and expected values come from the upstream repositories.
 
 ```sh
 git clone https://github.com/SrMessiSOL/rootbit.git /tmp/rootbit
@@ -25,9 +25,13 @@ git -C /tmp/lean-rattle checkout d9db05979dbe443e50ad96aaa45c0f5a1b36365a
 bash tools/test_sbpf.sh /tmp/rootbit /tmp/lean-rattle "$SATED_PLATFORM_TOOLS" /tmp/sated-results
 ```
 
+Current results use the updated dispatcher and deployment flags. See the [current comparison](comparison.md).
+
+## Historical measurements at `12ceac9`
+
 The 140,000-case release replay produced the following mean CU. A second run uses the upstream development seeds. Both runs include 10,000 distinct successful inputs per operation. The machine-readable report contains paired wins, ties and losses, P95 and maximum for each operation on both corpora.
 
-| Operation | Sated at `f7bc35d` | Sated now | Rootbit v2.3 |
+| Operation | Sated at `f7bc35d` | Sated at `12ceac9` | Rootbit v2.3 |
 |---|---:|---:|---:|
 | Wallet allowance | 122.802 | 103.653 | 112.261 |
 | Receipt claim | 212.577 | 212.577 | 234.116 |
@@ -44,7 +48,7 @@ The 140,000-case release replay produced the following mean CU. A second run use
 | Leader priority | 134.000 | 136.000 | 120.500 |
 | Block admission | 89.555 | 93.555 | 71.858 |
 
-| All 140,000 release inputs | Sated at `f7bc35d` | Sated now | Rootbit v2.3 |
+| All 140,000 release inputs | Sated at `f7bc35d` | Sated at `12ceac9` | Rootbit v2.3 |
 |---|---:|---:|---:|
 | Mean CU | 231.925 | 207.914 | 238.478 |
 | P95 CU | 443 | 426 | 488 |
@@ -55,7 +59,7 @@ The development replay averaged 207.967 CU for Sated and 238.360 for Rootbit. On
 
 ## Fee schedule and the fixed-point power loop
 
-| Release mode | Inputs | Sated at `f7bc35d` mean CU | Sated now | Rootbit v2.3 |
+| Release mode | Inputs | Sated at `f7bc35d` mean CU | Sated at `12ceac9` | Rootbit v2.3 |
 |---|---:|---:|---:|---:|
 | Fixed | 3,277 | 181.80 | 149.30 | 179.11 |
 | Linear | 3,326 | 302.56 | 175.69 | 213.70 |
@@ -116,7 +120,7 @@ Run these commands from the release kit with the pinned Lean toolchain on PATH.
 ```sh
 sated prove examples/solana/liquidity_proof.sated muldiv --witness 5 7 3
 sated prove examples/solana/liquidity_proof.sated muldiv_up --witness 5 7 3
-sated prove examples/solana/liquidity_proof.sated add_liquidity \
+sated prove examples/solana/liquidity_proof.sated add_liquidity --timeout 90 \
   --witness '{"op":5,"a":6,"b":5,"c":4,"d":3,"e":7,"f":10,"g":0,"h":0,"i":0}'
 ```
 

@@ -4,10 +4,18 @@ WIDE_DIVISION = """
 // The v3 target has native word division but no high-half multiply.
 static __attribute__((always_inline)) inline uint64_t sated_checked_word_product(
         uint64_t a, uint64_t b, int *status) {
+    if (__builtin_constant_p(a)) {
+        if (a && b > UINT64_MAX / a) *status = 1;
+        return a * b;
+    }
+    if (__builtin_constant_p(b)) {
+        if (b && a > UINT64_MAX / b) *status = 1;
+        return a * b;
+    }
     uint64_t value;
     // Preserve range and constant-factor checks LLVM can already simplify.
     int overflow = __builtin_mul_overflow(a, b, &value);
-    if (__builtin_constant_p(overflow) || __builtin_constant_p(a) || __builtin_constant_p(b)) {
+    if (__builtin_constant_p(overflow)) {
         if (overflow) *status = 1;
         return value;
     }
@@ -25,10 +33,12 @@ static __attribute__((always_inline)) inline uint64_t sated_checked_word_product
 // columns carry into the high word; the ordinary word product supplies lo.
 static __attribute__((always_inline)) inline SatedU128 sated_word_product_inline(uint64_t a, uint64_t b) {
     uint64_t al = (uint32_t)a, bl = (uint32_t)b, ah = a >> 32, bh = b >> 32;
-    uint64_t middle = ah * bl + ((al * bl) >> 32);
-    // Keep LLVM from rebuilding this word sequence as a call to __multi3.
-    __asm__("" : "+r"(middle));
-    uint64_t high = ah * bh + (middle >> 32) + ((al * bh + (uint32_t)middle) >> 32);
+    uint64_t partial = al * bh + ((al * bl) >> 32);
+    // Keep the native word operations visible to LLVM. When a fits 32 bits
+    // the first carry supplies the entire high half.
+    __asm__("" : "+r"(partial));
+    uint64_t high = partial >> 32;
+    if (ah) high = ah * bh + high + ((ah * bl + (uint32_t)partial) >> 32);
     return ((SatedU128)high << 64) | (a * b);
 }
 
@@ -65,12 +75,21 @@ static inline uint64_t sated_quotient_digit(uint64_t top, uint64_t next, uint64_
     uint64_t available = (r << 32) | next;
     // Both products fit because q was clamped. Their positive difference
     // is the excess of q*d over the dividend. Subtract ceil(excess / d).
-    if (trial > available) q -= 1 + (trial - available - 1) / d;
+    if (trial > available) {
+        uint64_t excess = trial - available;
+        --q;
+        if (excess > d) q -= (excess - 1) / d;
+    }
     return q;
 }
 
 // Divide (hi:lo) by d, with 0 < d and hi < d. The quotient fits one word.
-static __attribute__((noinline)) uint64_t sated_div_pair(uint64_t hi, uint64_t lo, uint64_t d) {
+#if SATED_SHARED_RATIOS
+static __attribute__((always_inline)) inline
+#else
+static __attribute__((noinline))
+#endif
+uint64_t sated_div_pair(uint64_t hi, uint64_t lo, uint64_t d) {
     const uint64_t mask = UINT32_MAX;
     if (d < (UINT64_C(1) << 48)) {
         if (d <= mask) {
@@ -122,6 +141,43 @@ static __attribute__((always_inline)) inline uint64_t sated_div_scaled(
     return (q << width) | (rest / odd);
 }
 
+#if SATED_SHARED_RATIOS
+// Large dispatchers share the wide arithmetic to avoid duplicating division code.
+static __attribute__((noinline)) uint64_t sated_ratio_shared(
+        uint64_t a, uint64_t b, uint64_t bias, uint64_t d, int *status) {
+    SatedU128 product = sated_word_product_inline(a, b);
+    uint64_t hi = product >> 64, lo = (uint64_t)product;
+    if (__builtin_expect(bias != 0, 0)) {
+        lo += bias;
+        if (lo < bias) ++hi;
+    }
+    if (hi >= d) {
+        *status = 1;
+        return 0;
+    }
+    return hi ? sated_div_pair(hi, lo, d) : lo / d;
+}
+
+static __attribute__((noinline)) uint64_t sated_decimal_ratio(uint64_t a, uint64_t b, int *status) {
+    const uint64_t radix = UINT64_C(1000000000), scale = radix * radix;
+    if (a > scale || b > scale) return sated_ratio_shared(a, b, 0, scale, status);
+    // Split both factors at radix. All products and the sum of cross terms fit u64.
+    uint64_t ah = a / radix, al = a % radix, bh = b / radix, bl = b % radix;
+    return ah * bh + (ah * bl + bh * al + (al * bl) / radix) / radix;
+}
+
+static __attribute__((always_inline)) inline uint64_t sated_muldiv_word(
+        uint64_t a, uint64_t b, uint64_t bias, uint64_t d, int *status) {
+    if (__builtin_constant_p(d) && d && d < (UINT64_C(1) << 48)
+            && (d <= UINT32_MAX || b < UINT64_MAX / d) && b <= d && bias < d) {
+        // floor((a*b+bias)/d) <= a. The remainder product plus bias fits one word.
+        return (a / d) * b + ((a % d) * b + bias) / d;
+    }
+    if (__builtin_constant_p(d) && d == UINT64_C(1000000000000000000)
+            && __builtin_constant_p(bias) && !bias) return sated_decimal_ratio(a, b, status);
+    return sated_ratio_shared(a, b, bias, d, status);
+}
+#else
 static __attribute__((always_inline)) inline uint64_t sated_muldiv_word(
         uint64_t a, uint64_t b, uint64_t bias, uint64_t d, int *status) {
     // For an unbiased ratio with a known nonzero scale, zero and identity
@@ -148,6 +204,8 @@ static __attribute__((always_inline)) inline uint64_t sated_muldiv_word(
     }
     return hi ? sated_div_pair(hi, lo, d) : lo / d;
 }
+
+#endif
 
 static __attribute__((always_inline)) inline SatedU128 sated_div_u128(SatedU128 a, SatedU128 b) {
     // The caller has already checked b != 0. Keep the general wide-divisor path.

@@ -98,6 +98,7 @@ def main(argv=None):
         ("verify", "enumerate a complete finite input domain"),
         ("prove", "prove a scalar, text, record or tagged-result contract using the pinned Lean toolchain"),
         ("compare", "compare admission and outputs across two complete input domains"),
+        ("emit-rust", "emit the checked scalar kernel for a Rust host adapter"),
         ("emit-yul", "print strict Yul for a portable scalar entry"),
         ("emit-abi", "print its Ethereum ABI or a typed TypeScript ABI binding"),
         ("emit-c", "write C99 for an executable to stdout"),
@@ -123,14 +124,23 @@ def main(argv=None):
                              help="use the source interpreter (default) or the portable scalar IR")
         if name == "prove":
             sub.add_argument("--witness", nargs="*", metavar="VALUE", help="one admitted input tuple")
-            sub.add_argument("--emit-lean", action="store_true", help="print the checked Lean proof")
+            sub.add_argument("--timeout", type=int, default=30, metavar="SECONDS",
+                             help="wall-clock budget per Lean invocation (default: 30 seconds)")
+            proof_format = sub.add_mutually_exclusive_group()
+            proof_format.add_argument("--json", action="store_true", help="emit a machine-readable source proof receipt")
+            proof_format.add_argument("--emit-lean", action="store_true", help="print the checked Lean proof")
+        if name == "emit-rust":
+            sub.add_argument("--stateful", action="store_true", help="require an explicit authorization contract")
         if name == "emit-abi":
             sub.add_argument("--typescript", action="store_true", help="export a literal ABI for typed clients")
         if name == "build":
             sub.add_argument("-o", "--output", required=True, type=Path)
-            sub.add_argument("--target", choices=("native", "sbpf", "evm"), default="native")
+            sub.add_argument("--target", choices=("native", "sbpf", "evm", "wasm"), default="native")
             sub.add_argument("--platform-tools", type=Path, help="path to Anza platform-tools for sBPF")
     args = parser.parse_args(argv)
+    # subprocess polls child pipes with a signed 32-bit millisecond timeout on Linux.
+    if args.command == "prove" and not 1 <= args.timeout <= (2**31 - 1) // 1000:
+        parser.error("--timeout must be a positive whole number of seconds within the system poll limit")
     if args.command == "init":
         from .project_init import init_project
         try:
@@ -162,6 +172,8 @@ def main(argv=None):
             build_sbpf(functions, entries[args.entry], args.output, args.platform_tools)
             print(f"Built {args.output}")
             return 0
+        if stream and args.command == "build" and args.target != "native":
+            raise SatedError(f"{args.target} requires a pure function entry")
         if stream and args.command in ("build", "emit-c"):
             from .native_stream import emit_stream
             code = emit_stream(functions, stream)
@@ -180,7 +192,17 @@ def main(argv=None):
             raise SatedError(f"unknown entry '{args.entry}'; available: {', '.join(entries)}")
         if args.command in ("verify", "compare") and args.max_cases < 1:
             raise SatedError("--max-cases must be positive")
-        if args.command == "build" and args.target == "evm":
+        if args.command == "build" and args.target == "wasm":
+            from .wasm import build_wasm
+            build_wasm(functions, entry, args.output)
+            print(f"Built {args.output}")
+        elif args.command == "emit-rust":
+            from .portable_ir import lower_entry
+            from .wasm import rust_kernel
+            if args.stateful and not entry.authorization_count:
+                raise SatedError("stateful policy requires an explicit authorizes clause", entry.name)
+            sys.stdout.write(rust_kernel(lower_entry(functions, entry)))
+        elif args.command == "build" and args.target == "evm":
             from .evm import build_evm
             build_evm(functions, entry, args.output)
             print(f"Built {args.output}")
@@ -207,7 +229,19 @@ def main(argv=None):
             if len(values) != len(entry.params):
                 raise SatedError(f"--witness expects {len(entry.params)} values", entry.name)
             witness = [input_value(value, ty, functions.types) for value, (_, ty) in zip(values, entry.params)]
-            print(prove(functions, entry, witness, args.emit_lean))
+            if args.json:
+                try:
+                    receipt = prove(functions, entry, witness, False, receipt=True, timeout_seconds=args.timeout)
+                except (Limit, Fault) as error:
+                    limited = isinstance(error, Limit)
+                    print(json.dumps({"status": "inconclusive" if limited else "counterexample",
+                                      "scope": "source contract", "entry": entry.name.text, "witness": witness,
+                                      "normalized_sources_sha256": functions.source_hashes,
+                                      "timeout_seconds": args.timeout, "reason": error.render(args.file)}))
+                    return 3 if limited else 1
+                print(json.dumps(receipt))
+            else:
+                print(prove(functions, entry, witness, args.emit_lean, timeout_seconds=args.timeout))
         elif args.command == "verify":
             for fn in ([entry] if entry else functions.entries.values()):
                 print(verify(functions, fn, args.max_cases))

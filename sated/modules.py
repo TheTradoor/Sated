@@ -1,4 +1,5 @@
 """Load and check local imports, resolving each canonical file once per project."""
+import hashlib
 import json
 import os
 from pathlib import Path, PureWindowsPath
@@ -25,6 +26,7 @@ def load_project(entry):
     except (OSError, RuntimeError) as error:
         raise SatedError(f"cannot resolve entry file: {error}") from None
     project = Module()
+    project.source_hashes = {}
     seen = {}
     active = []
 
@@ -45,6 +47,7 @@ def load_project(entry):
             source = read_source(path, label(path))
         except OSError as error:
             raise SatedError(f"cannot read {label(path)}: {error.strerror}", origin) from None
+        project.source_hashes[label(path)] = hashlib.sha256(source.encode("utf-8")).hexdigest()
         prefix = "" if path == root else label(path) + "::"
         parser = Parser(source, label(path), prefix)
         active.append(path)

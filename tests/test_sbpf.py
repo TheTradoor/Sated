@@ -83,6 +83,22 @@ class MachineWords(unittest.TestCase):
                 source = emit_sbpf(functions, fn)
                 self.assertEqual("= sated_muldiv_word(" in source, name == "biased")
 
+    def test_budget_elision_counts_folds_and_eager_calls(self):
+        from sated.checker import load
+        from sated.sbpf_dispatch import fits_call_budget
+
+        functions = load("""
+            fn one()->u64 { 1u64 }
+            fn cheap()->u64 { fold i in 2047u16 from total=0u64 {total + one()} }
+            fn heavy()->u64 { fold i in 2048u16 from total=0u64 {total + one()} }
+            fn dynamic(n:u16)->u64 { fold i in n from total=0u64 {total} }
+            fn choose(b:bool)->u64 { if b { cheap() } else { cheap() } }
+            fn eager()->u64 { let x=cheap(); cheap() }
+        """)
+        for name, fits in [("cheap", True), ("heavy", False), ("dynamic", False),
+                           ("choose", True), ("eager", False)]:
+            self.assertEqual(fits_call_budget(functions, functions[name]), fits, name)
+
     def test_sbpf_build_failures_preserve_files(self):
         out = self.work / "program.so"
         out.write_bytes(b"existing")

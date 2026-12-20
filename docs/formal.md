@@ -102,3 +102,7 @@ Four theorems cover the model in `SatedSpec.lean`. `file_empty` returns zero row
 ## Scope of the evidence
 
 The kernel checks the mathematical model. The conformance gate compares actual implementation results on the complete input domains listed above. Source parsing, the general expression evaluator, call budgets, C lowering, the C compiler, and machine code do not have a refinement proof in this release. The native compiler, Python runtime and test harness are part of the empirical comparison. General applications, unbounded types, and arbitrary Sated programs require additional evidence.
+
+## Source proof receipts
+
+Use `python -m sated prove examples/portable/voucher.sated transition --json --witness 0 true true false`. A successful receipt identifies the entry, admitted witness, source precondition locations, hashes of the normalized UTF-8 modules, kernel revision, theorem dependencies, and generated Lean hash. Ordinary proof output remains available. An excluded witness or unresolved obligation returns status 3 with an inconclusive receipt. A witnessed fault returns status 1 with a counterexample receipt. Toolchain and malformed-input errors retain the diagnostic exit status. These receipts cover source contracts. The fixed-scale arithmetic-model audit and sampled VM comparisons have separate reports.

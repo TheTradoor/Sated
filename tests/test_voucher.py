@@ -18,6 +18,14 @@ class Voucher(unittest.TestCase):
         for state, issue, issuer, holder in product(range(256), (False, True), (False, True), (False, True)):
             args = (state, issue, issuer, holder)
             allowed = (state == 0 and issue and issuer) or (state == 1 and not issue and holder)
+            eligible = issuer if issue else holder
+            self.assertEqual(allowed, (state == int(not issue) and eligible))
+            # This is the role projection used by the CosmWasm voucher adapter.
+            if allowed:
+                self.assertEqual(execute(program, [state, issue, eligible, eligible]), state + 1)
+            else:
+                with self.assertRaisesRegex(Fault, "precondition failed"):
+                    execute(program, [state, issue, eligible, eligible])
             for evaluator in (lambda: Machine(functions).invoke(entry, args), lambda: execute(program, args)):
                 if allowed:
                     self.assertEqual(evaluator(), state + 1)

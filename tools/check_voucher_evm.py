@@ -1,4 +1,5 @@
 """Replay the shared voucher scenarios against mined transactions and raw EVM storage."""
+import ast
 import csv
 import json
 from pathlib import Path
@@ -6,6 +7,7 @@ import subprocess
 import sys
 
 from eth_abi import decode, encode
+from eth_tester.exceptions import TransactionFailed
 from eth_utils import keccak
 
 from sated.evm import compile_yul
@@ -14,15 +16,28 @@ ROOT = Path(__file__).resolve().parents[1]
 ZERO = "0x" + "00" * 20
 
 
+def reverted(call):
+    try:
+        call()
+    except TransactionFailed as exc:
+        # eth-tester exposes the EVM revert buffer as the repr of a bytes object.
+        data = ast.literal_eval(str(exc))
+        if not isinstance(data, bytes):
+            raise AssertionError(f"missing EVM revert data: {exc}") from exc
+        return data
+    raise AssertionError("expected an EVM revert")
+
+
 def calldata(signature, types=(), args=()):
     return "0x" + (keccak(text=signature)[:4] + encode(types, args)).hex()
 
 
-def replay_vouchers(vm, work):
-    artifact_path = work / "voucher.json"
-    subprocess.run([sys.executable, ROOT / "tools/build_voucher.py", "--target", "evm", "-o", artifact_path],
-                   check=True, capture_output=True)
-    artifact = json.loads(artifact_path.read_text())
+def replay_vouchers(vm, work, artifact=None, *, vyper_layout=False):
+    if artifact is None:
+        artifact_path = work / "voucher.json"
+        subprocess.run([sys.executable, ROOT / "tools/build_voucher.py", "--target", "evm", "-o", artifact_path],
+                       check=True, capture_output=True)
+        artifact = json.loads(artifact_path.read_text())
     actors = dict(zip(("issuer", "alice", "bob"), vm.get_accounts()[:3]))
     actors["zero"] = ZERO
     issuer = actors["issuer"]
@@ -43,15 +58,22 @@ def replay_vouchers(vm, work):
         cases = list(csv.DictReader(stream))
     ids = {c["id"]: c["id"].encode().ljust(32, b"\x00") for c in cases}
     expected = {key: (ZERO, 0) for key in ids}
-    slots = [0, *(int.from_bytes(keccak(encode(["bytes32", "uint256"], [key, 1])), "big")
-                  for key in ids.values())]
+    def slot_of(key):
+        pair = encode(["bytes32", "uint256"], [key, 2 if vyper_layout else 1])
+        if vyper_layout:
+            pair = pair[32:] + pair[:32]
+        return int.from_bytes(keccak(pair), "big")
+
+    issuer_slot = 1 if vyper_layout else 0
+    slots = [issuer_slot, *(slot_of(key) for key in ids.values())]
+    gas = []
 
     def snapshot():
         return tuple(vm.get_storage_at(address, hex(slot)) for slot in slots)
 
     def check_state():
         assert view("issuer()", ["address"])[0] == issuer.lower()
-        assert int(vm.get_storage_at(address, "0x0"), 16) == int(issuer, 16)
+        assert int(vm.get_storage_at(address, hex(issuer_slot)), 16) == int(issuer, 16)
         for (key, id_bytes), slot in zip(ids.items(), slots[1:], strict=True):
             holder, state = expected[key]
             assert view("voucher(bytes32)", ["address", "uint8"], ["bytes32"], [id_bytes]) == (holder, state)
@@ -69,8 +91,14 @@ def replay_vouchers(vm, work):
             data = calldata("redeem(bytes32)", ["bytes32"], [ids[key]])
         before = snapshot()
         receipt = send(actor, to=address, data=data)
+        gas.append({**case, "gas": receipt["gas_used"]})
         if case["outcome"] == "reject":
             assert receipt["status"] == 0 and before == snapshot(), case
+            # Malformed holder is an ABI-level rejection. Policy faults carry
+            # the same public error code and source-site index across all ports.
+            expected_fault = (b"" if issue and case["recipient"] == "zero" else
+                              keccak(text="SatedFault(uint8,uint32)")[:4] + encode(["uint8","uint32"], [1,1]))
+            assert reverted(lambda: vm.call({"from": actor, "to": address, "data": data})) == expected_fault
             rejected += 1
         else:
             assert receipt["status"] == 1, case
@@ -79,7 +107,7 @@ def replay_vouchers(vm, work):
 
     # A payable or malformed invocation must not mutate even an unused ID.
     extra_id = b"D".ljust(32, b"\x00")
-    slots.append(int.from_bytes(keccak(encode(["bytes32", "uint256"], [extra_id, 1])), "big"))
+    slots.append(slot_of(extra_id))
     data = calldata("issue(bytes32,address)", ["bytes32", "address"], [extra_id, issuer])
     for payload, value in [(data, 1), (data[:-2], 0), (data + "00", 0),
                            (data[:74] + "ff" * 12 + data[-40:], 0), ("0x00000000", 0)]:
@@ -113,4 +141,6 @@ object "Sated" {
     assert send(actors["alice"], to=batch_holder, data=redeem)["status"] == 1
     assert view("voucher(bytes32)", ["address", "uint8"], ["bytes32"], [extra_id]) == (batch_holder.lower(), 2)
     return {"scenarios": len(cases), "rejected_with_unchanged_storage": rejected,
-            "additional_invalid_calls": 5, "batch_rollback": True}
+            "transactions": gas, "deployment_gas": deployment["gas_used"],
+            "runtime_bytes": (len(artifact["deployedBytecode"])-2)//2,
+            "creation_bytes": (len(artifact["bytecode"])-2)//2, "additional_invalid_calls": 5, "batch_rollback": True}

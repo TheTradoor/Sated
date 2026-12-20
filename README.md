@@ -8,9 +8,11 @@ In English, *sated* means fully satisfied. In Sated, a function contract describ
 
 Write a rule next to the function that implements it. Run it on one input, check every input of a small type, prove a contract with Lean, or compare two implementations and get the first value where they disagree.
 
-Sated source lives in `.sated` files. This kit includes the language grammar, type checker, interpreter, finite-domain verifier, equivalence checker, and compilers for host executables, Solana sBPF v3, and pure Ethereum contracts. The tools are written in Python. Programs use Sated syntax. The native executable runs on its own after compilation.
+Sated source lives in `.sated` files. This kit includes the language grammar, type checker, interpreter, finite-domain verifier, equivalence checker, and compilers for host executables, Solana sBPF v3, standalone scalar WebAssembly and pure Ethereum contracts. The tools are written in Python. Programs use Sated syntax. The native executable runs on its own after compilation.
 
-Build the 14-operation finance example with `sated build examples/solana/finance.sated dispatch --target sbpf -o finance.so`. The vault path uses 54 CU in the pinned LiteSVM replay. Across all 14 operations the dispatcher averages 207.914 CU against Rootbit’s 238.478 on release and 207.967 against 238.360 on development. Fee schedules average 382.581 CU against Rootbit’s 471.424 on release, and adding liquidity has a P95 of 455 CU across the 5,000 full-width release inputs. See the [toolchain setup, measurements and replay commands](docs/sbpf.md).
+Build the 14-operation finance example with `sated build examples/solana/finance.sated dispatch --target sbpf -o finance.so`. The vault path uses 54 CU in the pinned LiteSVM replay. Across all 14 operations the dispatcher averages 174.904 CU against Rootbit’s 238.478 on release and 174.815 against 238.360 on development. Fee schedules average 271.735 CU against Rootbit’s 471.424 on release. Full-width release liquidity has P95 449 CU on 5,000 inputs. See the [toolchain setup, measurements and replay commands](docs/sbpf.md).
+
+Read the [cross-target benchmark and reproduction guide](docs/comparison.md) for signed Solana vouchers, Solidity, Vyper, Yul, Huff, CosmWasm and the cross-language inspection task.
 
 ## Run the same reservation on Ethereum and Solana
 
@@ -25,7 +27,7 @@ The JSON contains deployment bytecode, runtime bytecode, the ABI and a source lo
 
 ## Issue and redeem a reservation voucher
 
-The [reservation voucher](docs/vouchers.md) runs on Ethereum and Solana. Its issuer assigns each voucher to a holder. The holder can redeem it once, and the voucher ID stays consumed. Both targets compile the same Sated policy and test unauthorized calls against persistent VM state.
+The [reservation voucher](docs/vouchers.md) runs on Ethereum, Solana and CosmWasm. Its issuer assigns each voucher to a holder. The holder can redeem it once, and the voucher ID stays consumed. All three adapters compile the same Sated policy and test unauthorized calls against persistent state in their local VMs.
 
 ## Try it from this repo
 

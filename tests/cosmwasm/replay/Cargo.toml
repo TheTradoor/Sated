@@ -1,0 +1,12 @@
+[package]
+name = "sated-cosmwasm-replay"
+version = "0.1.0"
+default-run = "sated-cosmwasm-replay"
+edition = "2021"
+publish = false
+
+[dependencies]
+cosmwasm-vm = "=3.0.12"
+cosmwasm-std = "=3.0.12"
+serde_json = "1"
+cw-multi-test = "=3.0.1"

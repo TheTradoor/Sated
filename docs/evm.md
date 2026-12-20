@@ -57,10 +57,10 @@ Both VMs replay the 36 ordered pairs drawn from 0, 1, 5, 12, and the two largest
 
 | Shanghai measurement for this example | Result |
 | --- | ---: |
-| Creation bytecode | 229 bytes |
-| Deployed runtime | 211 bytes |
-| Deployment transaction | 98,953 gas |
-| Successful transaction, `reserve(12, 5)` | 21,647 gas |
-| Rejected transaction, `reserve(5, 12)` | 21,580 gas |
+| Creation bytecode | 94 bytes |
+| Deployed runtime | 76 bytes |
+| Deployment transaction | 69,759 gas |
+| Successful transaction, `reserve(12, 5)` | 21,458 gas |
+| Rejected transaction, `reserve(5, 12)` | 21,489 gas |
 
 Gas comes from mined local transaction receipts and includes intrinsic transaction and calldata gas. The replay prints fresh measurements for the built artifact.
