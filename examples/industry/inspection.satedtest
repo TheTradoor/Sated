@@ -1,0 +1,7 @@
+{"source":"inspection.sated","function":"inspect"}
+{"name":"lower edge is in spec","args":["90","90","110"],"expect":{"ok":true}}
+{"name":"upper edge is in spec","args":["110","90","110"],"expect":{"ok":true}}
+{"name":"one unit below","args":["89","90","110"],"expect":{"ok":false}}
+{"name":"one unit above","args":["111","90","110"],"expect":{"ok":false}}
+{"name":"single-point band at maximum","args":["65535","65535","65535"],"expect":{"ok":true}}
+{"name":"reversed bounds","args":["100","110","90"],"expect":{"err":"reversed_bounds"}}

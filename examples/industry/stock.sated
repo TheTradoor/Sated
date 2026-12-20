@@ -1,0 +1,11 @@
+// Both branches carry a count: the units left on the shelf or the units missing.
+variant Reservation(ok: u16, err: u16)
+
+fn reserve(on_hand: u16, requested: u16) -> Reservation
+    ensures result.is_ok == (requested <= on_hand);
+    ensures if result.is_ok { result.ok == on_hand - requested }
+            else { result.err == requested - on_hand };
+{
+    if requested <= on_hand { Reservation.ok(on_hand - requested) }
+    else { Reservation.err(requested - on_hand) }
+}

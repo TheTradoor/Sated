@@ -1,0 +1,6 @@
+{"source":"stock.sated","function":"reserve"}
+{"name":"reserve part of a shipment","args":["120","35"],"expect":{"ok":85}}
+{"name":"reserve the last unit","args":["1","1"],"expect":{"ok":0}}
+{"name":"empty bin with a pending order","args":["0","8"],"expect":{"err":8}}
+{"name":"reserve zero from an empty bin","args":["0","0"],"expect":{"ok":0}}
+{"name":"largest representable shortage","args":["0","65535"],"expect":{"err":65535}}
