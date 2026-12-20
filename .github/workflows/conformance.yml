@@ -46,9 +46,11 @@ jobs:
           sated run src/main.sated double 21
           sated test
 
-      - name: Verify two-approval source contracts and trace invariant
+      - name: Verify voucher admission, two-approval source contracts and trace invariant
         run: |
           python -m sated prove examples/portable/release.sated approve --witness 0 true false --json
+          python -m sated prove examples/portable/voucher.sated transition --witness 0 true true false --json
+          python -m sated verify examples/portable/voucher.sated transition
           lean formal/TwoApprovals.lean
 
       - name: Run the full release checks
@@ -185,11 +187,42 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/wasm-tools" --ignore-scripts --no-audit --no-fund binaryen@123.0.0 typescript@5.9.3
           export PATH="$RUNNER_TEMP/wasm-tools/node_modules/.bin:$PATH"
           python tools/check_wasm.py
-          python tools/compare_inspection.py
-          bash tools/test_cosmwasm.sh "$RUNNER_TEMP/cw"
+          python tools/compare_safety.py > "$RUNNER_TEMP/safety.json"
+          python tools/compare_inspection.py --output "$RUNNER_TEMP/inspection.json"
+          bash tools/test_cosmwasm.sh "$RUNNER_TEMP/cw" --profiles
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: cosmwasm-voucher
           path: |
             ${{ runner.temp }}/cw/*.json
             ${{ runner.temp }}/cw/*.wasm
+            ${{ runner.temp }}/safety.json
+            ${{ runner.temp }}/inspection.json
+
+  move:
+    name: Aptos Move / signed voucher replay and arithmetic checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: aptos-labs/aptos-framework
+          ref: 4f0d278f806da6d7006f98f43a66f774f07e4d37
+          path: .move-framework
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+      - name: Replay both policies in fresh offline Aptos sessions
+        run: |
+          curl -fsSL --retry 3 https://github.com/aptos-labs/aptos-core/releases/download/aptos-cli-v9.7.0/aptos-cli-9.7.0-Ubuntu-24.04-x86_64.zip -o "$RUNNER_TEMP/aptos.zip"
+          echo "1c48dc49d9cc97dab7926d42834b5b76bafc97fed98619cdaba028e2e96128dc  $RUNNER_TEMP/aptos.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/aptos.zip" -d "$RUNNER_TEMP/aptos-cli"
+          PATH="$RUNNER_TEMP/aptos-cli:$PATH" python tools/compare_move.py .move-framework/move-stdlib > "$RUNNER_TEMP/move.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: aptos-move-voucher
+          path: ${{ runner.temp }}/move.json

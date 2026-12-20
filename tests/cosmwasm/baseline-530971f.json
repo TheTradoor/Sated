@@ -1,0 +1,73 @@
+{
+  "commit": "530971f5740d5f7b0c846174350e8df77eb2c5c1",
+  "profile": "size",
+  "cases": [
+    "redeem,A,alice,-,reject",
+    "issue,A,alice,alice,reject",
+    "issue,A,issuer,zero,reject",
+    "issue,A,issuer,alice,ok",
+    "issue,A,issuer,bob,reject",
+    "issue,B,issuer,bob,ok",
+    "redeem,A,issuer,-,reject",
+    "redeem,A,bob,-,reject",
+    "redeem,A,alice,-,ok",
+    "redeem,A,alice,-,reject",
+    "issue,A,issuer,bob,reject",
+    "redeem,B,alice,-,reject",
+    "redeem,B,bob,-,ok",
+    "redeem,B,bob,-,reject",
+    "issue,C,issuer,issuer,ok",
+    "redeem,C,issuer,-,ok",
+    "redeem,C,issuer,-,reject"
+  ],
+  "ports": {
+    "rust": {
+      "bytes": 156315,
+      "sha256": "f8e37f9ca1df5c69d35c90189ef4b55ec240855482b518078eb8798c728d5c46",
+      "gas": [
+        12989204,
+        17229575,
+        14254530,
+        18878519,
+        19696105,
+        18878519,
+        15292664,
+        15292664,
+        16878243,
+        15597644,
+        19692080,
+        15292664,
+        16878243,
+        15597644,
+        18878519,
+        16878243,
+        15597644
+      ]
+    },
+    "rust-factored": {
+      "bytes": 156292,
+      "sha256": "3454998ec0daf0cb9d14ee4621d4917c4654583335c3cd240804710ca299258f",
+      "gas": [
+        12984719,
+        17223365,
+        14254415,
+        18874494,
+        19690010,
+        18874494,
+        15286339,
+        15286339,
+        16875828,
+        15599254,
+        19690010,
+        15286339,
+        16875828,
+        15599254,
+        18874494,
+        16875828,
+        15599254
+      ]
+    }
+  },
+  "workflow_run": 50682548917,
+  "artifact_id": 17387819999
+}

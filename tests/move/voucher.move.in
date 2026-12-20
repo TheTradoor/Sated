@@ -1,0 +1,38 @@
+module voucher::registry {
+    use std::signer;
+    use std::vector;
+
+    const E_TRANSITION: u64 = 1;
+    const E_RECIPIENT: u64 = 2;
+    const E_ID: u64 = 3;
+    struct Record has store { id: vector<u8>, holder: address, state: u8 }
+    struct Registry has key { records: vector<Record> }
+
+    fun init_module(owner: &signer) {
+        move_to(owner, Registry { records: vector[] })
+    }
+
+    // POLICY
+
+    public entry fun apply(caller: &signer, issuing: bool, id: vector<u8>, recipient: address) acquires Registry {
+        assert!(vector::length(&id) > 0 && vector::length(&id) <= 32, E_ID);
+        assert!(!issuing || recipient != @0x0, E_RECIPIENT);
+        let who = signer::address_of(caller);
+        let records = &mut borrow_global_mut<Registry>(@voucher).records;
+        let i = 0;
+        let len = vector::length(records);
+        while (i < len && vector::borrow(records, i).id != id) { i = i + 1 };
+        let (state, holder) = if (i == len) { (0u8, @0x0) } else {
+            let r = vector::borrow(records, i);
+            (r.state, r.holder)
+        };
+        let next = sated_rule(state, issuing, who == @voucher, who == holder);
+        if (i == len) {
+            vector::push_back(records, Record { id, holder: recipient, state: next })
+        } else {
+            let r = vector::borrow_mut(records, i);
+            if (issuing) { r.holder = recipient };
+            r.state = next
+        }
+    }
+}

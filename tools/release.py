@@ -36,7 +36,7 @@ def source_files():
     paths.extend(ROOT / "sated" / "starter" / Path(name).name for name in STARTER_PATHS)
     for folder, extension in (("sated", "*.py"), ("tools", "*.py"), ("tests", "*.py"),
                               ("tests", "*.satedtest"), ("tests", "*.rs"), ("tests", "*.ts"), ("tests", "*.csv"), ("tools", "*.sh"), ("tests", "Cargo.toml"), ("tests", "Cargo.lock"),
-                              ("tests", "*.huff"), ("tests", "*.yul"), ("tests", "*.sol"), ("tests", "*.vy"), ("docs", "*.md"), ("examples", "*.sated"),
+                              ("tests/cosmwasm", "baseline-*.json"), ("tests/move", "*.move*"), ("tests/move", "*.sated"), ("tests", "*.huff"), ("tests", "*.yul"), ("tests", "*.sol"), ("tests", "*.vy"), ("docs", "*.md"), ("examples", "*.sated"),
                               ("examples", "*.satedtest"), ("examples", "*.c"), ("examples", "*.yul"), ("formal", "*.lean"), ("formal", "*.sated")):
         paths.extend(p for p in (ROOT / folder).rglob(extension) if "target" not in p.relative_to(ROOT).parts)
     return {p.relative_to(ROOT).as_posix(): p.read_bytes() for p in sorted(paths)}

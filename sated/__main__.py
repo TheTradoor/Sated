@@ -98,6 +98,7 @@ def main(argv=None):
         ("verify", "enumerate a complete finite input domain"),
         ("prove", "prove a scalar, text, record or tagged-result contract using the pinned Lean toolchain"),
         ("compare", "compare admission and outputs across two complete input domains"),
+        ("emit-move", "emit a Move function for an exhaustively checked sparse policy"),
         ("emit-rust", "emit the checked scalar kernel for a Rust host adapter"),
         ("emit-yul", "print strict Yul for a portable scalar entry"),
         ("emit-abi", "print its Ethereum ABI or a typed TypeScript ABI binding"),
@@ -130,6 +131,9 @@ def main(argv=None):
             proof_format.add_argument("--json", action="store_true", help="emit a machine-readable source proof receipt")
             proof_format.add_argument("--emit-lean", action="store_true", help="print the checked Lean proof")
         if name == "emit-rust":
+            sub.add_argument("--defer-bool", action="append", default=[], metavar="PARAM",
+                             help="read a Boolean parameter lazily through a fallible Rust callback")
+        if name in ("emit-rust", "emit-move"):
             sub.add_argument("--stateful", action="store_true", help="require an explicit authorization contract")
         if name == "emit-abi":
             sub.add_argument("--typescript", action="store_true", help="export a literal ABI for typed clients")
@@ -196,12 +200,24 @@ def main(argv=None):
             from .wasm import build_wasm
             build_wasm(functions, entry, args.output)
             print(f"Built {args.output}")
-        elif args.command == "emit-rust":
+        elif args.command in ("emit-rust", "emit-move"):
             from .portable_ir import lower_entry
             from .wasm import rust_kernel
             if args.stateful and not entry.authorization_count:
                 raise SatedError("stateful policy requires an explicit authorizes clause", entry.name)
-            sys.stdout.write(rust_kernel(lower_entry(functions, entry)))
+            from .move import move_kernel
+            program = lower_entry(functions, entry)
+            if args.command == "emit-move":
+                sys.stdout.write(move_kernel(program))
+            elif args.defer_bool:
+                from .wasm import deferred_kernel
+                slots = {token.text: i for i, (token, _) in enumerate(entry.params)}
+                for name in args.defer_bool:
+                    if name not in slots:
+                        raise SatedError(f"unknown deferred parameter '{name}'", entry.name)
+                sys.stdout.write(deferred_kernel(program, {slots[name] for name in args.defer_bool}))
+            else:
+                sys.stdout.write(rust_kernel(program))
         elif args.command == "build" and args.target == "evm":
             from .evm import build_evm
             build_evm(functions, entry, args.output)
