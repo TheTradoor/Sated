@@ -48,3 +48,50 @@ jobs:
 
       - name: Run the full release checks
         run: python tools/release.py --output-dir "$RUNNER_TEMP/sated-release"
+
+  sbpf:
+    name: Solana sBPF / Rootbit v2.3 replay
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: SrMessiSOL/rootbit
+          ref: d628b6d3c8772499547fdf7df4c02d4a55c21a1f
+          path: .sbpf-ci/rootbit
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: Lean-Client/lean-rattle
+          ref: d9db05979dbe443e50ad96aaa45c0f5a1b36365a
+          path: .sbpf-ci/oracle
+          persist-credentials: false
+      - name: Install the benchmark toolchains
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o platform.tar.bz2 https://github.com/anza-xyz/platform-tools/releases/download/v1.57/platform-tools-linux-x86_64.tar.bz2
+          echo 'b0f7af104adf726fff2a6a09ea2eb2f2d2965c92295f4d7388c08d140e0c2b00  platform.tar.bz2' | sha256sum -c -
+          mkdir platform-tools
+          tar -xjf platform.tar.bz2 -C platform-tools
+      - name: Check finance decisions, rejection behavior and wide arithmetic
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.1
+        run: bash tools/test_sbpf.sh .sbpf-ci/rootbit .sbpf-ci/oracle "$RUNNER_TEMP/platform-tools" "$RUNNER_TEMP/finance"
+      - name: Save binaries, paired measurements and report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sated-sbpf-finance
+          path: |
+            ${{ runner.temp }}/finance/report.json
+            ${{ runner.temp }}/finance/wide.log
+            ${{ runner.temp }}/finance/edges.csv
+            ${{ runner.temp }}/finance/bin/*/full.so
+            ${{ runner.temp }}/finance/*.csv
+            ${{ runner.temp }}/finance/development/*.csv
