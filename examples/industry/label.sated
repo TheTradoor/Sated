@@ -1,0 +1,11 @@
+// Downstream systems accept a label of one to 24 UTF-8 bytes.
+variant Label(ok: text, err: text)
+
+fn check_label(label: text) -> Label
+    ensures result.is_ok == (label.byte_length > 0u16 && label.byte_length <= 24u16);
+    ensures if result.is_ok { result.ok == label }
+            else { result.err == if label.byte_length == 0u16 { "empty" } else { "too_long" } };
+{
+    if label.byte_length == 0u16 { Label.err("empty") }
+    else { if label.byte_length > 24u16 { Label.err("too_long") } else { Label.ok(label) } }
+}

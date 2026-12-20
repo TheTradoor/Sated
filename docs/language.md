@@ -1,4 +1,4 @@
-# Language reference · 0.1.0-alpha.14
+# Language reference · 0.1.0-alpha.15
 
 ## Files, names and grammar
 
@@ -117,7 +117,7 @@ In `run` and compiled executables, the first false precondition fails the call. 
 | `check FILE` | Parse and type-check every function, validate names, and reject cycles. The command does not execute program logic. |
 | `run FILE ENTRY [ARGS ...]` | Interpret one invocation. Arguments are positional and typed. Print the returned value or a diagnostic. |
 | `verify FILE [ENTRY] [--max-cases N]` | Enumerate one function, or each function in source order. Stop on the first failure or incomplete check. |
-| `prove FILE ENTRY [--witness VALUE ...] [--emit-lean]` | Prove a scalar or tagged-result contract with Lean. Optionally print the checked proof for replay. |
+| `prove FILE ENTRY [--witness VALUE ...] [--emit-lean]` | Prove a scalar, text or tagged-result contract with Lean. Optionally print the checked proof for replay. |
 | `compare FILE LEFT RIGHT [--max-cases N]` | Check entry admission and returns for every tuple of matching parameter types. The return types must also agree. Parameter names may differ. |
 | `emit-c FILE ENTRY` | Write a complete C99 translation unit to stdout. Capture it with shell redirection. |
 | `build FILE ENTRY -o PATH` | Compile the emitted C with `cc -std=c99 -O2` and write a local executable. |
@@ -127,13 +127,15 @@ CLI integer inputs use unsuffixed decimal spelling and lowercase `true` or `fals
 
 ## Proving a scalar contract
 
-`sated prove FILE ENTRY [--witness VALUE ...] [--emit-lean]` checks one function with Lean 4.19.0. It handles `u8`, `u16` and `bool`, literals, parameters, eager local bindings, checked integer conversions, addition, subtraction, comparisons, boolean operators, and `if`. Select a directly imported function by its qualified entry name. Calls can target functions in the same module or its imports. Entry parameters are scalar. Local values, helper arguments, and return values may also be variants whose alternatives all carry scalars. Folds, multiplication, division, remainder, text, lists, records, and variants with a text or record payload currently give exit 3.
+`sated prove FILE ENTRY [--witness VALUE ...] [--emit-lean]` checks one function with Lean 4.19.0. It handles `u8`, `u16`, `bool` and `text`, literals, parameters, eager local bindings, checked integer conversions, addition, subtraction, comparisons, boolean operators, and `if`. Select a directly imported function by its qualified entry name. Calls can target functions in the same module or its imports. These four types can be entry parameters. Local values, helper arguments and return values can also be variants carrying any of the four types. Folds, multiplication, division, remainder, lists, records and variants carrying records give exit 3.
+
+Text supports exact equality and inequality, `.length` (Unicode scalar count) and `.byte_length` (UTF-8 byte count). Equality preserves the original sequence of scalars, including combining marks. The generated theorem quantifies over Lean strings of up to 65,535 UTF-8 bytes and checks the relationship between the two lengths. Delimiter operations and decimal parsing are outside this proof fragment. Use `examples/industry/label.sated` to try a byte-limited field.
 
 A `PROVED` result means the generated Lean theorem holds for every input of the declared types. Preconditions can exclude an input. Every precondition that actually runs must be safe, including on excluded inputs. On an admitted input, every evaluated operation must be safe and all postconditions must hold. An empty postcondition list leaves a runtime-safety claim. Branches and boolean operators follow Sated’s short-circuit rules. The compiler and the source-to-Lean translation are outside the theorem.
 
 An entry precondition can exclude a tuple. Once an entry is admitted, each executed call must evaluate its arguments safely, meet every callee precondition, execute the callee body safely and satisfy its postconditions. A call in an untaken branch or a skipped boolean operand consumes no budget. The generated proof checks the total against the same 4,096 function-entry budget as the interpreter. A shared helper appears once in the Lean file. The caller's proof unfolds that definition at its call sites, so an incorrect guarantee in a helper cannot justify a caller.
 
-The default witness uses zero and false for each parameter. If it is excluded, supply an admitted tuple with `--witness`. Both the interpreter and a separate Lean theorem check it. An interpreter fault at that input reports a counterexample (exit 1). Unsupported syntax, an excluded witness, an unclosed proof, or the prover's 30-second timeout gives `INCONCLUSIVE` (exit 3). Malformed arguments and an unavailable or mismatched Lean installation give exit 2. `verify` still enumerates small domains and prints concrete counterexamples.
+The default witness uses zero for numbers, false for booleans and an empty string for text. If it is excluded, supply an admitted tuple with `--witness`. Both the interpreter and a separate Lean theorem check it. An interpreter fault at that input reports a counterexample (exit 1). Unsupported syntax, an excluded witness, an unclosed proof, or the prover's 30-second timeout gives `INCONCLUSIVE` (exit 3). Malformed arguments and an unavailable or mismatched Lean installation give exit 2. `verify` still enumerates small domains and prints concrete counterexamples.
 
 Use `--emit-lean` to print the checked file on stdout. A successful proof runs at Lean trust level zero. Its axiom report must contain only standard Lean axioms from the allowlist (`propext`, `Classical.choice`, `Quot.sound`). You can check the emitted file independently with the pinned Lean installation. No Lean install is needed to run the interpreter or your compiled program.
 
@@ -141,7 +143,7 @@ Use `--emit-lean` to print the checked file on stdout. A successful proof runs a
 
 The proof checks the tag and its payload together. Constructing a variant checks the expression that supplies the payload. A tag test such as `r.is_ok` is safe on either alternative. Reading `r.ok` requires a proof that `ok` is active on that path. Branches, preconditions and short-circuit operators can establish this. Comparing two variants of the same declared type compares both tags and payloads.
 
-In the generated Lean file, a variant is a pair of natural numbers. The first is the zero-based position of the alternative in its declaration. The second holds the integer payload or encodes a boolean as 0 or 1. Sated checks the declared types before translation. Variants entering helpers originate from typed constructors or other checked calls.
+In the generated Lean file, a scalar-only variant stores two natural numbers, the zero-based tag index and its payload (booleans use 0 or 1). A variant with a text alternative adds a string slot. Text alternatives set the numeric slot to zero. Numeric and boolean alternatives leave the string slot empty. Sated checks the declared types before translation. Variants entering helpers originate from typed constructors or other checked calls.
 
 ## Line streams
 

@@ -1,4 +1,4 @@
-"""Translate acyclic scalar functions and their contracts for the pinned Lean kernel."""
+"""Translate acyclic Sated functions and their contracts for the pinned Lean kernel."""
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 from .runtime import CALL_BUDGET, DOMAINS, Excluded, Fault, Limit, Machine, PostconditionFault, display, input_count
-from .syntax import MAX_INTEGER, SatedError
+from .syntax import MAX_INTEGER, MAX_TEXT_BYTES, SatedError
 
 LEAN_VERSION = "4.19.0"
 LEAN_COMMIT = "6caaee842e9495688c1567e78c0e68dbb96942aa"
@@ -21,16 +21,36 @@ class Term:
     calls: str = "0"
 
 
+PROOF_INPUTS = {*DOMAINS, "text"}
+
+
+def lean_literal(value):
+    if not isinstance(value, str):
+        return display(value)
+    # Lean 4.19 accepts four-digit Unicode escapes and raw non-BMP scalar values.
+    parts = []
+    for ch in value:
+        if ch in ('"', "\\"):
+            parts.append("\\" + ch)
+        elif not ch.isprintable() and ord(ch) <= 0xffff:
+            parts.append(f"\\u{ord(ch):04x}")
+        else:
+            parts.append(ch)
+    return '"' + "".join(parts) + '"'
+
+
 def lean_type(functions, ty, at):
     if ty == "bool":
         return "Bool"
+    if ty == "text":
+        return "String"
     if ty in MAX_INTEGER:
         return "Nat"
     schema = functions.types.get(ty)
-    if schema and schema.kind == "variant" and all(t in DOMAINS for t in schema.fields.values()):
-        return "(Nat × Nat)"
+    if schema and schema.kind == "variant" and all(t in PROOF_INPUTS for t in schema.fields.values()):
+        return "(Nat × Nat × String)" if "text" in schema.fields.values() else "(Nat × Nat)"
     raise Limit(f"INCONCLUSIVE: unsupported proof type '{ty}'; "
-                "expected a scalar or a variant with scalar payloads", at)
+                "expected a scalar, text, or a variant carrying those types", at)
 
 
 def call_sum(parts):
@@ -83,18 +103,32 @@ class Translation:
         tag = node.at.text.removeprefix("is_") if node.kind == "tag_test" else node.at.text
         index = list(fields).index(tag)
         term = self.expression(child)
+        has_text = "text" in fields.values()
         if constructing:
             payload = f"(if {term.value} then 1 else 0)" if child.ty == "bool" else term.value
-            return Term(self.bind(ty, f"({index}, {payload}) -- {tag}"), term.safe, term.calls)
+            if has_text:
+                number, string = ("0", payload) if child.ty == "text" else (payload, '""')
+                pair = f"({index}, {number}, {string})"
+            else:
+                pair = f"({index}, {payload})"
+            return Term(self.bind(ty, f"{pair} -- {tag}"), term.safe, term.calls)
         active = self.bind("Prop", f"{term.value}.1 = {index}")
         if node.kind == "tag_test":
             return Term(active, term.safe, term.calls)
         payload = f"{term.value}.2"
+        if has_text:
+            payload += ".2" if node.ty == "text" else ".1"
         value = f"({payload} = 1)" if node.ty == "bool" else payload
         return Term(value, self.bind("Prop", f"{term.safe} ∧ {active}"), term.calls)
 
     def expression(self, node):
         kind, op = node.kind, node.at.text
+        if kind == "text":
+            return Term(self.bind("String", lean_literal(node.bindings[0])))
+        if kind == "text_property" and op in ("length", "byte_length"):
+            value = self.expression(node.children[0])
+            prop = "length" if op == "length" else "utf8ByteSize"
+            return Term(self.bind("Nat", f"{value.value}.{prop}"), value.safe, value.calls)
         if kind == "literal":
             if node.ty == "bool":
                 return Term("True" if op == "true" else "False")
@@ -182,24 +216,45 @@ class Translation:
 
 
 def lean_source(functions, fn, witness):
-    if any(ty not in DOMAINS for _, ty in fn.params):
-        raise Limit("INCONCLUSIVE: prove entry parameters must be u8, u16 or bool", fn.name)
+    if any(ty not in PROOF_INPUTS for _, ty in fn.params):
+        raise Limit("INCONCLUSIVE: prove entry parameters must be u8, u16, bool or text", fn.name)
     helpers = {}
     translation = Translation(functions, helpers)
     binders = translation.parameters(fn)
     result, admitted, pre_safe = translation.function(fn)
     bounds = [f"(_h{i} : x{i} ≤ {MAX_INTEGER[ty]})"
-              for i, (_, ty) in enumerate(fn.params) if ty != "bool"]
+              for i, (_, ty) in enumerate(fn.params) if ty in MAX_INTEGER]
+    text_args = [f"x{i}" for i, (_, ty) in enumerate(fn.params) if ty == "text"]
+    bounds.extend(f"(_bytes_{arg} : {arg}.utf8ByteSize ≤ {MAX_TEXT_BYTES})" for arg in text_args)
     arguments = [f"x{i}" for i in range(len(fn.params))]
     goal = (f"({pre_safe}) ∧ (need = true → {admitted}) ∧ "
             f"({admitted} → ({result.safe}) ∧ {result.calls} ≤ {CALL_BUDGET})")
     definitions = []
+    if text_args:
+        definitions.extend([
+            "private theorem scalarCount_le_bytes (s : String) : s.length ≤ s.utf8ByteSize := by",
+            "  cases s with", "  | mk cs =>", "    change cs.length ≤ String.utf8ByteSize.go cs",
+            "    induction cs with", "    | nil => decide", "    | cons c cs ih =>",
+            "      simp only [List.length_cons, String.utf8ByteSize.go]",
+            "      have h := Char.utf8Size_pos c", "      omega", "",
+        ])
     if helpers:
         definitions.extend(["structure CallResult (α : Type) where",
                             "  value : α", "  valid : Prop", "  calls : Nat", ""])
     for _, lines in helpers.values():
         definitions.extend([*lines, ""])
     unfold = ", ".join(["contract", *(name for name, _ in helpers.values())])
+    solve = f"simp [{unfold}] <;> (repeat' split at *) <;> (try simp_all) <;> omega"
+    concrete = f"simp [{unfold}] <;> decide"
+    # Generalizing text avoids forcing the kernel to reduce long UTF-8 literals.
+    texts = dict.fromkeys(value for value in witness if isinstance(value, str) and value)
+    admission = [f"  {concrete}"]
+    if texts:
+        admission = ["  first", "  |"]
+        for i, value in enumerate(texts):
+            admission.append(f"    generalize {lean_literal(value)} = w{i}")
+            admission.append(f"    have _length_w{i} := scalarCount_le_bytes w{i}")
+        admission.extend([f"    {solve}", f"  | {concrete}"])
     parameters = ", ".join(f"x{i} = {token.text}: {ty}" for i, (token, ty) in enumerate(fn.params))
     return "\n".join([
         f"-- Sated entry {fn.name.spelling} ({parameters})",
@@ -210,11 +265,12 @@ def lean_source(functions, fn, witness):
         *definitions,
         "def contract (need : Bool) " + " ".join(binders) + " : Prop :=",
         *translation.lines, "  " + goal, "",
-        "theorem admitted : contract true " + " ".join(map(display, witness)) + " := by",
-        f"  simp [{unfold}] <;> decide", "",
+        "theorem admitted : contract true " + " ".join(map(lean_literal, witness)) + " := by",
+        *admission, "",
         "theorem all_inputs " + " ".join(binders + bounds) + " :",
         "    contract false " + " ".join(arguments) + " := by",
-        f"  simp [{unfold}] <;> (repeat' split at *) <;> (try simp_all) <;> omega",
+        *(f"  have _length_{arg} := scalarCount_le_bytes {arg}" for arg in text_args),
+        f"  {solve}",
         "#print axioms admitted", "#print axioms all_inputs", "end SatedProof", "",
     ])
 
@@ -274,8 +330,14 @@ def prove(functions, fn, witness, emit_lean):
     check_with_lean(source, fn)
     if emit_lean:
         return source.rstrip()
-    total = input_count(fn)
-    noun = "input" if total == 1 else "inputs"
+    if any(ty == "text" for _, ty in fn.params):
+        domain = f"all typed inputs (text up to {MAX_TEXT_BYTES:,} UTF-8 bytes each)"
+    else:
+        total = input_count(fn)
+        noun = "input" if total == 1 else "inputs"
+        domain = f"{total:,} typed {noun}"
     kind = "scalar" if fn.returns in DOMAINS else "variant result"
-    return (f"PROVED {fn.name.spelling}: checked {kind} contract over {total:,} typed {noun} "
+    if fn.returns == "text":
+        kind = "text"
+    return (f"PROVED {fn.name.spelling}: checked {kind} contract over {domain} "
             f"(Lean {LEAN_VERSION}); admitted witness ({', '.join(map(display, witness))})")
