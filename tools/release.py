@@ -35,8 +35,8 @@ def source_files():
              ROOT / ".gitignore", ROOT / ".github/workflows/conformance.yml"]
     paths.extend(ROOT / "sated" / "starter" / Path(name).name for name in STARTER_PATHS)
     for folder, extension in (("sated", "*.py"), ("tools", "*.py"), ("tests", "*.py"),
-                              ("tests", "*.satedtest"), ("tests", "*.rs"), ("tests", "*.ts"), ("tools", "*.sh"), ("docs", "*.md"), ("examples", "*.sated"),
-                              ("examples", "*.satedtest"), ("formal", "*.lean"), ("formal", "*.sated")):
+                              ("tests", "*.satedtest"), ("tests", "*.rs"), ("tests", "*.ts"), ("tests", "*.csv"), ("tools", "*.sh"), ("docs", "*.md"), ("examples", "*.sated"),
+                              ("examples", "*.satedtest"), ("examples", "*.c"), ("examples", "*.yul"), ("formal", "*.lean"), ("formal", "*.sated")):
         paths.extend((ROOT / folder).rglob(extension))
     return {p.relative_to(ROOT).as_posix(): p.read_bytes() for p in sorted(paths)}
 
@@ -194,6 +194,10 @@ def evaluate(extracted, workspace):
                            (["verify", schedule], "PASS workdays: 256 admitted, 0 excluded, 256 total")]:
         if capture(cli + args, workspace).stdout.strip() != expected:
             raise RuntimeError(f"portable CLI produced unexpected output for {args}")
+    voucher = str(extracted / "examples/portable/voucher.sated")
+    rule = capture(cli + ["prove", voucher, "transition", "--witness", "0", "true", "true", "false"], workspace)
+    if not rule.stdout.startswith("PROVED transition:"):
+        raise RuntimeError(f"packaged voucher proof failed: {rule.stdout}")
     inventory = str(extracted / "examples/portable/inventory.sated")
     reserve = cli + ["run", inventory, "reserve"]
     good = capture(reserve + ["12", "5", "--engine", "ir"], workspace)

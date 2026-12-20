@@ -14,9 +14,11 @@ mkdir -p "$out"/{bin/c,bin/rootbit,wide,harness/src,development}
 cp "$baseline"/suite/harness/{Cargo.toml,Cargo.lock} "$out/harness/"
 cp -R "$baseline/suite/harness/src/." "$out/harness/src/"
 cp "$root/tests/sbpf_accounts.rs" "$out/harness/src/bin/sated_accounts.rs"
+cp "$root/tests/sbpf_voucher.rs" "$out/harness/src/bin/sated_voucher.rs"
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$out/target}
-cargo build --release --locked --manifest-path "$out/harness/Cargo.toml" --bin decisions --bin wide --bin sated_accounts
+cargo build --release --locked --manifest-path "$out/harness/Cargo.toml" --bin decisions --bin wide --bin sated_accounts --bin sated_voucher
 cd "$root"
+"$CARGO_TARGET_DIR/release/sated_voucher" "$root/tools/build_voucher.py" "$out/voucher.so" "$root/tests/voucher_cases.csv" | tee "$out/voucher.log"
 python -m sated build examples/portable/inventory.sated reserve --target sbpf -o "$out/reserve.so"
 "$CARGO_TARGET_DIR/release/sated_accounts" "$out/reserve.so" --reserve
 python -m sated build examples/solana/finance.sated dispatch --target sbpf -o "$out/bin/c/full.so"
