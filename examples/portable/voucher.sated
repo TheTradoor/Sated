@@ -1,0 +1,9 @@
+// The adapter derives the two role flags from the authenticated caller.
+// A voucher keeps its terminal state so its ID cannot be issued again.
+fn transition(state: u8, issuing: bool, is_issuer: bool, is_holder: bool) -> u8
+    requires if issuing { state == 0 && is_issuer } else { state == 1 && is_holder };
+    ensures result == state + 1;
+    ensures if issuing { result == 1 && is_issuer } else { result == 2 && is_holder };
+{
+    state + 1
+}

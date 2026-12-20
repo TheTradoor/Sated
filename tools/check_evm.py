@@ -17,6 +17,7 @@ from eth.vm.forks.shanghai import ShanghaiVM
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from tools.check_voucher_evm import replay_vouchers
 from sated.modules import load_project
 from sated.portable_ir import execute, lower_entry
 from sated.runtime import Fault, Limit, Machine
@@ -205,6 +206,7 @@ def main():
         check_widths(replay, work)
         check_flow(replay, work)
         report["calls"] = dict(replay.counts)
+        report["reservation_vouchers"] = replay_vouchers(replay.vm, work)
         if args.sbpf_runner:
             elf = work / "reserve.so"
             cli("build", ROOT / "examples/portable/inventory.sated", "reserve", "--target", "sbpf", "-o", elf)
