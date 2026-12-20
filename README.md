@@ -2,11 +2,11 @@
 
 **Specification, Analysis, Testing, Execution, and Diagnostics**
 
-Language preview candidate · 0.1.0-alpha.11
+Language preview candidate · 0.1.0-alpha.12
 
 In English, *sated* means fully satisfied. In Sated, a function contract describes what a successful call must satisfy.
 
-Write a rule next to the function that implements it. Run it on one input, check every input of a small type, or compare two implementations and get the first value where they disagree.
+Write a rule next to the function that implements it. Run it on one input, check every input of a small type, prove a scalar contract with Lean, or compare two implementations and get the first value where they disagree.
 
 Sated source lives in `.sated` files. This kit includes the language grammar, type checker, interpreter, finite-domain verifier, equivalence checker, and a compiler that emits C99. The tools are written in Python. Programs use Sated syntax. The native executable runs on its own after compilation.
 
@@ -27,6 +27,17 @@ sated test
 ```
 
 That first call prints `42`. Try changing the expected answer to `43` in `tests/main.satedtest` and rerun the suite. You'll get the line number and the actual answer from each backend. Set it back to `42` to get three passing cases.
+
+## Prove a rule over two 16-bit inputs
+
+Can shipping an order create or lose stock? The [shipping example](examples/shipping.sated) accepts a shipment that fits and promises that the remaining stock plus the shipment equals the starting stock. The two counts have 4,294,967,296 possible combinations. With the pinned Lean 4.19.0 toolchain on your PATH, run this from the repo root.
+
+```sh
+sated prove examples/shipping.sated after_shipment --witness 120 35
+sated run examples/shipping.sated after_shipment 120 35
+```
+
+The first command checks the translated contract for every typed input and confirms that at least one input is admitted. The second prints `85`. To inspect and replay the proof, add `--emit-lean > Shipping.lean` to the first command and run `lean -t 0 Shipping.lean`. The [language reference](docs/language.md#proving-a-scalar-contract) lists supported expressions and explains an inconclusive result.
 
 ## Try it on a real rule
 
@@ -65,7 +76,7 @@ The starter includes `src/main.sated`, `tests/main.satedtest`, and a README that
 
 ## Run Sated from any project folder
 
-The source ZIP includes `sated.pyz`, a single-file CLI. The local release gate also writes this file separately as `Sated-0.1.0-alpha.11.pyz`. Keep the file anywhere and pass it to Python 3.12 or 3.13. The interpreter and verifier need only Python’s standard library. A native build also needs a C99 compiler named `cc`.
+The source ZIP includes `sated.pyz`, a single-file CLI. The local release gate also writes this file separately as `Sated-0.1.0-alpha.12.pyz`. Keep the file anywhere and pass it to Python 3.12 or 3.13. The interpreter and verifier need only Python’s standard library. A native build also needs a C99 compiler named `cc`.
 
 From the extracted ZIP, try the included workday calculator:
 
