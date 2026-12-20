@@ -8,9 +8,20 @@ In English, *sated* means fully satisfied. In Sated, a function contract describ
 
 Write a rule next to the function that implements it. Run it on one input, check every input of a small type, prove a contract with Lean, or compare two implementations and get the first value where they disagree.
 
-Sated source lives in `.sated` files. This kit includes the language grammar, type checker, interpreter, finite-domain verifier, equivalence checker, and compilers for host executables and Solana sBPF v3. The tools are written in Python. Programs use Sated syntax. The native executable runs on its own after compilation.
+Sated source lives in `.sated` files. This kit includes the language grammar, type checker, interpreter, finite-domain verifier, equivalence checker, and compilers for host executables, Solana sBPF v3, and pure Ethereum contracts. The tools are written in Python. Programs use Sated syntax. The native executable runs on its own after compilation.
 
 Build the 14-operation finance example with `sated build examples/solana/finance.sated dispatch --target sbpf -o finance.so`. The vault path uses 54 CU in the pinned LiteSVM replay. The same dispatcher averages 320.231 CU across all 14 operations. See the [toolchain setup, measurements and replay commands](docs/sbpf.md).
+
+## Run the same reservation on Ethereum and Solana
+
+[Inventory](examples/portable/inventory.sated) takes two `u64` quantities and checks that the request fits. On Ethereum, `reserve(12, 5)` returns the ABI word for 7. A request for 12 out of 5 reverts at the source precondition. Install the EVM extra and the pinned Solidity compiler, then build from this checkout:
+
+```sh
+sated build examples/portable/inventory.sated reserve --target evm -o reserve.json
+sated emit-abi examples/portable/inventory.sated reserve --typescript > reserve.ts
+```
+
+The JSON contains deployment bytecode, runtime bytecode, the ABI and a source location for each contract fault. The same source also builds with `--target sbpf`. See [Ethereum setup, local replay and gas measurements](docs/evm.md).
 
 ## Try it from this repo
 
