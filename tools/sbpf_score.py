@@ -42,6 +42,12 @@ def main():
             raise ValueError("vault must use exactly 54 CU for Sated and 68 CU for Rootbit on every case")
         if sum(candidate["5"]) >= sum(base["5"]):
             raise ValueError("add_liquidity must beat the matched Rootbit mean on both corpora")
+        # The pinned generator alternates application draws (even case IDs)
+        # and full-width draws (odd IDs). load() returns values in case-ID order.
+        wide = compare(candidate["5"][1::2], base["5"][1::2])
+        if wide["cases"] != 5000 or wide["sated"]["p95"] >= 501:
+            raise ValueError("expected 5,000 full-width add_liquidity cases with P95 below 501 CU")
+        ops["5"]["full_width"] = wide
         report["release" if folder == out else "development"] = {
             "inputs_sha256": hashlib.sha256((folder / "full.csv").read_bytes()).hexdigest(),
             "all": compare(sum(candidate.values(), []), sum(base.values(), [])), "operations": ops,

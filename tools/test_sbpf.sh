@@ -46,3 +46,4 @@ for batch in . development; do
 done
 python "$root/tools/sbpf_score.py" "$baseline" "$out" | tee report.json
 python "$root/tools/profile_liquidity.py" "$out" | tee liquidity-profile.json
+python "$root/tools/profile_liquidity.py" "$out" --full-width | tee liquidity-full-width-profile.json
