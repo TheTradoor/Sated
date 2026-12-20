@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 
+from .proof_arithmetic import ARITHMETIC
 from .runtime import CALL_BUDGET, Excluded, Fault, Limit, Machine, PostconditionFault, display
 from .syntax import MAX_INTEGER, MAX_TEXT_BYTES, SatedError
 
@@ -85,6 +86,7 @@ class ProofModel:
         self.definitions = []
         self.text_operations = {}
         self.delimiters = {}
+        self.nonlinear = False
         self.helpers = {}
 
     def lean_type(self, ty, at):
@@ -223,8 +225,7 @@ class Translation:
             return self.aggregate(node)
         if kind == "call":
             return self.call(node)
-        if kind not in {"cast", "unary", "binary", "if"} or (
-                kind == "binary" and op in {"*", "/", "%"}):
+        if kind not in {"cast", "unary", "binary", "if"}:
             raise Limit(f"INCONCLUSIVE: prove does not support {kind} '{node.at.spelling}'", node.at)
         args = [self.expression(c) for c in node.children]
         a = args[0]
@@ -257,10 +258,15 @@ class Translation:
                 if op == "!=":
                     value = "¬ " + value
             else:
-                operator = {"<=": "≤", ">=": "≥", "<": "<", ">": ">", "+": "+", "-": "-"}[op]
+                operator = {"<=": "≤", ">=": "≥", "<": "<", ">": ">", "+": "+", "-": "-",
+                            "*": "*", "/": "/", "%": "%"}[op]
                 value = f"{a.value} {operator} {b.value}"
-            if op == "+":
+            if op in ("*", "/", "%"):
+                self.model.nonlinear = True
+            if op in ("+", "*"):
                 guard += f" ∧ {value} ≤ {MAX_INTEGER[node.ty]}"
+            elif op in ("/", "%"):
+                guard += f" ∧ 0 < {b.value}"
             elif op == "-":
                 guard += f" ∧ {b.value} ≤ {a.value}"
         return Term(self.bind(ty, value), self.bind("Prop", guard), calls)
@@ -332,6 +338,11 @@ def lean_source(functions, fn, witness):
         definitions.extend([*lines, ""])
     unfold = ", ".join(["contract", *(name for name, _ in helpers.values())])
     solve = f"simp [{unfold}] <;> (repeat' split at *) <;> (try simp_all) <;> omega"
+    if model.nonlinear:
+        definitions.insert(0, ARITHMETIC)
+        solve = (f"simp [{unfold}] <;> (repeat' first | apply And.intro | intro) <;> "
+                 "(first | assumption | omega | grind (splits := 12) [Nat.div_le_self, "
+                 "Nat.div_mul_le_self, = ceilDiv])")
     concrete = f"simp [{unfold}] <;> decide"
     # Generalizing text avoids forcing the kernel to reduce long UTF-8 literals.
     leaves = (item for value in witness for item in (value.values() if isinstance(value, dict) else (value,)))
@@ -348,6 +359,7 @@ def lean_source(functions, fn, witness):
         f"-- Sated entry {fn.name.spelling} ({parameters})",
         "-- need=true also requires the given input to satisfy every entry precondition.",
         "import Lean.Elab.Tactic.Omega",
+        *(["import Lean.Elab.Tactic.Grind"] if model.nonlinear else []),
         "namespace SatedProof",
         "set_option linter.unusedVariables false",
         *definitions,
