@@ -20,8 +20,10 @@ typedef struct {
     const char *message;
     int result;
     int boolean;
-    char wide_result[40];
     const char *file;
+#ifdef SATED_WIDE_VALUES
+    char wide_result[40];
+#endif
 } SatedContext;
 
 static int sated_error(SatedContext *ctx, int status, const char *file, int line, int column, const char *message) {
@@ -279,7 +281,8 @@ PARSE_LIST = """static int sated_list_arg(const char *s, int maximum, SatedList 
 
 def program_parts(functions):
     wide = WIDE_TYPES + WIDE_IO if uses_wide(functions) else ""
-    outlines = [HEADER, wide, LIST_TYPE, LIST_EQUAL, TEXT_RUNTIME, PARSE_ARG, declarations(functions.types),
+    header = ("#define SATED_WIDE_VALUES 1\n" if wide else "") + HEADER
+    outlines = [header, wide, LIST_TYPE, LIST_EQUAL, TEXT_RUNTIME, PARSE_ARG, declarations(functions.types),
                 "static inline int sated_div(int a, int b) { return a / b; }",
                 "static inline int sated_rem(int a, int b) { return a % b; }",
                 "\n".join(signature(fn) + ";" for fn in functions.values())]
@@ -328,7 +331,9 @@ def emit(functions, entry):
     main.write("if (ctx.status) {")
     main.indent += 1
     main.write('fprintf(stderr, "%s:%d:%d: %s", ctx.file, ctx.line, ctx.column, ctx.message);')
+    main.write("#ifdef SATED_WIDE_VALUES")
     main.write('if (ctx.status == 5) fprintf(stderr, " (result=%s)", ctx.wide_result);')
+    main.write("#endif")
     main.write('if (ctx.status == 4) {')
     main.write('    if (ctx.boolean) fprintf(stderr, " (result=%s)", ctx.result ? "true" : "false");')
     main.write('    else fprintf(stderr, " (result=%d)", ctx.result);')
