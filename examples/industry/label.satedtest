@@ -1,0 +1,7 @@
+{"source":"label.sated","function":"check_label"}
+{"name":"empty","args":[""],"expect":{"err":"empty"}}
+{"name":"preserve whitespace","args":[" x "],"expect":{"ok":" x "}}
+{"name":"precomposed","args":["é"],"expect":{"ok":"é"}}
+{"name":"combining mark","args":["é"],"expect":{"ok":"é"}}
+{"name":"twenty-four bytes","args":["📦📦📦📦📦📦"],"expect":{"ok":"📦📦📦📦📦📦"}}
+{"name":"twenty-five bytes","args":["📦📦📦📦📦📦a"],"expect":{"err":"too_long"}}
