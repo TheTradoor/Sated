@@ -11,6 +11,8 @@ python -m sated build examples/solana/finance.sated dispatch --target sbpf -o fi
 
 The compiler checks the Sated source, lowers the reachable functions through freestanding C, and links an sBPF v3 ELF. An entry takes zero or more `u64`, `u128`, or flat records of those types and returns one such value or record. Field order follows the declaration. A `u128` occupies two consecutive little-endian words, low word first. An instruction must supply the exact number of input bytes and one writable account owned by the program with the exact output length. Success returns 0. An invalid account, contract violation, exhausted execution budget or arithmetic fault returns 1. The entry requires no signer. Programs needing signer authorization, CPI or a different account layout need another adapter.
 
+For a runtime that supports sBPF v2, select `--target sbpf-v2` in the build command above. The [paired LiteSVM benchmark](sbpf-v2-rootbit35.md) includes CU and ELF measurements for this target.
+
 The dispatcher places vault coverage in the first tag branch. The compiler can outline the fallback of a leading word-tag comparison so that register pressure in another branch does not spill onto the fast path. Unsigned subtraction checks its operands before computing the difference. Both transformations apply to other Sated programs with the same source patterns.
 
 ## Replay the benchmark

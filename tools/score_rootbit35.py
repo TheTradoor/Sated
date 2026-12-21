@@ -1,8 +1,8 @@
 """Score the two accepted lanes from Rootbit's unchanged decisions runner."""
+import argparse
 import csv
 from pathlib import Path
 from statistics import mean
-import sys
 
 NAMES = ("Wallet allowance", "Receipt claim", "Input-fee swap", "Output-fee swap",
          "Add liquidity", "Remove liquidity", "Pump purchase", "Fee schedule",
@@ -32,7 +32,7 @@ def p95(values):
     return sorted(values)[(95 * len(values) + 99) // 100 - 1]
 
 
-def score(folder):
+def score(folder, *, require_wins=(), require_overall=False):
     rb, sat = (read(folder, name) for name in ("rootbit", "sated"))
     with (folder / "summary.csv").open("w") as stream:
         out = csv.writer(stream)
@@ -43,6 +43,19 @@ def score(folder):
             ties = sum(y == x for x, y in zip(r, s))
             out.writerow((name, mean(r), mean(s), p95(r), p95(s), wins, ties, len(s)-wins-ties))
 
+    for opcode in require_wins:
+        if any(s >= r for s, r in zip(sat[opcode - 1], rb[opcode - 1], strict=True)):
+            raise ValueError(f"{NAMES[opcode - 1]} needs strictly fewer CU on every pair")
+    if require_overall:
+        all_rb, all_sat = sum(rb, []), sum(sat, [])
+        if sum(all_sat) >= sum(all_rb) or p95(all_sat) >= p95(all_rb):
+            raise ValueError("expected strict overall mean and P95 wins")
+
 
 if __name__ == "__main__":
-    score(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("folder", type=Path)
+    parser.add_argument("--require-wins", nargs="+", type=int, choices=range(1, len(NAMES) + 1), default=[])
+    parser.add_argument("--require-overall", action="store_true")
+    args = parser.parse_args()
+    score(args.folder, require_wins=args.require_wins, require_overall=args.require_overall)

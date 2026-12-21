@@ -553,4 +553,15 @@ theorem decimal_square (h l r : Nat) (hr : 0 < r) :
     ((h*r+l)*(h*r+l))/(r*r) = h*h + (2*h*l+(l*l)/r)/r := by
   simpa only [Nat.two_mul, Nat.add_mul] using decimal_ratio h l h l r hr
 
+/-- The v2 carry test compares the low word with the second addend. -/
+theorem word_add_carry (a b : Nat) (ha : a < word) (hb : b < word) :
+    (a+b) % word < b ↔ word ≤ a+b := by
+  rcases Nat.lt_or_ge (a+b) word with fits | carry
+  · rw [Nat.mod_eq_of_lt fits]
+    exact ⟨fun h => False.elim (Nat.not_lt_of_ge (Nat.le_add_left b a) h),
+           fun h => False.elim (Nat.not_lt_of_ge h fits)⟩
+  · have small : a+b-word < word := by omega
+    rw [Nat.mod_eq_sub_mod carry, Nat.mod_eq_of_lt small]
+    exact ⟨fun _ => carry, fun _ => by omega⟩
+
 end Sated.FixedScale

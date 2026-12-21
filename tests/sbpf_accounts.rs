@@ -127,6 +127,23 @@ fn main() {
             for _ in 0..256 {
                 squares.extend([word() % d, word()]);
             }
+            for a in [0, 1, 1 << 32, max / 2, 1 << 63, max - 1, max] {
+                let room = max - a;
+                for b in [0, 1, room.saturating_sub(1), room, room.saturating_add(1), max] {
+                    let expected = a.checked_add(b).map(|v| v.to_le_bytes().to_vec());
+                    let input = [a, b, 0, 3].map(u64::to_le_bytes).concat();
+                    run(&format!("add({a},{b})"), pid, 8, rw(), input, expected);
+                }
+            }
+            let bound = 1u64 << 60;
+            for a in [d, bound - 1, bound, bound + 1, max] {
+                for b in [0, d, bound - 1, bound, bound + 1, max] {
+                    let q = u128::from(a) * u128::from(b) / u128::from(d);
+                    let expected = u64::try_from(q).ok().map(|v| v.to_le_bytes().to_vec());
+                    let input = [a, b, 0, 0].map(u64::to_le_bytes).concat();
+                    run(&format!("decimal({a},{b})/{d}"), pid, 8, rw(), input, expected);
+                }
+            }
             for a in squares {
                 let q = u128::from(a) * u128::from(a) / u128::from(d);
                 let expected = u64::try_from(q).ok().map(|v| v.to_le_bytes().to_vec());

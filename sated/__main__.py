@@ -168,7 +168,7 @@ def main(argv=None):
             sub.add_argument("--typescript", action="store_true", help="export a literal ABI for typed clients")
         if name == "build":
             sub.add_argument("-o", "--output", required=True, type=Path)
-            sub.add_argument("--target", choices=("native", "sbpf", "evm", "wasm"), default="native")
+            sub.add_argument("--target", choices=("native", "sbpf", "sbpf-v2", "evm", "wasm"), default="native")
             sub.add_argument("--platform-tools", type=Path, help="path to Anza platform-tools for sBPF")
     args = parser.parse_args(argv)
     # subprocess polls child pipes with a signed 32-bit millisecond timeout on Linux.
@@ -207,11 +207,12 @@ def main(argv=None):
                 raise SatedError(f"unknown stream '{args.entry}'")
             process(functions, stream, args.input, args.output)
             return 0
-        if args.command == "build" and args.target == "sbpf":
+        if args.command == "build" and args.target in ("sbpf", "sbpf-v2"):
             from .sbpf import build_sbpf
             if args.entry not in entries or stream:
                 raise SatedError("sBPF requires a pure function entry")
-            build_sbpf(functions, entries[args.entry], args.output, args.platform_tools)
+            build_sbpf(functions, entries[args.entry], args.output, args.platform_tools,
+                       version=2 if args.target == "sbpf-v2" else 3)
             print(f"Built {args.output}")
             return 0
         if stream and args.command == "build" and args.target != "native":

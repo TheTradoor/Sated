@@ -1,18 +1,23 @@
 # Sated development handoff
 
 ## Checkpoint
-[PR #29](https://github.com/TheTradoor/Sated/pull/29), branch `perf/bounded-decimal-square`, starts at [b2f40dd](https://github.com/TheTradoor/Sated/commit/b2f40dd611c1cd4ded634ecddb9fe0a3ffd73399) following PR #28.
+
+[PR #30](https://github.com/TheTradoor/Sated/pull/30), branch `perf/finance-v35-dispatch`, starts at [9d7d339](https://github.com/TheTradoor/Sated/commit/9d7d339049a487d5ab4e9192fb6efc55684f6893). [cbb6829](https://github.com/TheTradoor/Sated/commit/cbb6829e170e8070ed17ab6bc54ab83e3108419c) contains the measured compiler. The final checkpoint adds a carry theorem, runtime checks and documentation.
 
 ## Changes
-Specialize an unbiased, constant-scale decimal square with one exact overflow cutoff. Split once at one billion, double the cross term and keep both floor divisions. Reject at or above 2^32 times the radix. All smaller inputs and the doubled cross term fit the word calculation. Add a Lean identity and square transactions checked against Rust u128, including rollback at the first unrepresentable quotient.
+
+Add an opt-in sBPF v2 target, unsigned high-half multiplication, checked carry and bounded decimal fast paths. Preserve the default v3 ELF and shared wide fallback. Add paired gates for mean, P95 and five complete operations across two seeds. Publish all 14 rows, both ELF sizes, fee case 9401 and the linear-mode change in the [benchmark report](docs/sbpf-v2-rootbit35.md).
 
 ## Verification
-Built the finance dispatcher with Anza v1.57 using `python3 -m sated build examples/solana/finance.sated dispatch --target sbpf -o /tmp/decimal-square.so`. It occupies 10,136 bytes. Compared 30,015 host executions of the generated helper with Python integer division, including the first overflow at 4294967296000000000. All matched. Prior [paired receipts](https://github.com/TheTradoor/Sated/actions/runs/50911658590/artifacts/17486112737) supply the frozen comparison.
 
-[CI on 57cd950](https://github.com/TheTradoor/Sated/actions/runs/50918100092/job/157179602198) passed the Lean identity audit, 530 square VM checks, rejection and rollback, liquidity and paired-release gates. Locally verified the raw ZIP digest, compared both input files and Rootbit receipts byte-for-byte, and joined all 140,000 cases. [Full results and reproduction](docs/decimal-square35.md). Case 9401 used 924 CU versus 1,148 before and 616 for Rootbit. Overall Sated P95 fell from 425 to 384. Every linear path saved six or seven CU.
+Ran `bash tools/replay_sbpf_v2.sh` using the pinned checkouts and the existing v3 replay. The primary corpus had 50,203 wins, 315 ties and 89,482 losses. Holdout had 50,191 wins, 320 ties and 89,489 losses. Rootbit used 139.96325 CU on average on the primary seed and Sated used 132.00202. Both swaps, both liquidity operations and pump purchase passed all 100,000 paired comparisons across the two seeds. [Compiler CI evidence](https://github.com/TheTradoor/Sated/actions/runs/50925535079/artifacts/17492271840).
+
+Ran the wide arithmetic and account rejection replays, 42 carry/rollback checks, six Python sBPF tests, Lean 4.19.0 on formal/FixedScale.lean and the fixed-scale VM audit (3,705 cases, 1,462 rejected). See the [PR checks](https://github.com/TheTradoor/Sated/pull/30/checks) for the final head. Non-Solana runtime suites run in CI.
 
 ## Blockers
-The [private website](https://sated-language.bollish-eth.chatgpt.site/) returned HTTP 401 and this account listed no owned or editable Sites. No deployment was made. Update the Solana benchmark page with the square and linear results, ELF sizes, and win/tie/loss counts from [this paired artifact](https://github.com/TheTradoor/Sated/actions/runs/50918100092/artifacts/17487958727). Earlier editor and stock page updates remain outstanding.
+
+Nine operations still have losses. Sated's ELF exceeds Rootbit's by 1,384 bytes. The [private website](https://sated-language.bollish-eth.chatgpt.site) returned HTTP 401 and this account has no editable project. No deployment was made. The site editor should add the v2 build option to the Solana setup page and publish the paired comparison, including all losses and both ELF sizes, on the Solana benchmark page using the [named artifact](https://github.com/TheTradoor/Sated/actions/runs/50925535079/artifacts/17492271840). Preserve owner-only access.
 
 ## Next
-Trace the first identity-factor multiplication in case 9401. Test a checked identity shortcut on both operand orders, then replay seed 350035. Retain it only if the case cost falls, input outcomes match, and existing P95, size and rejection gates pass.
+
+Trace the six vesting outcomes and their instruction paths against Rootbit on both seeds. Optimize the common checked dispatch path and rerun the paired gate with operation 9 added. Accept a sixth sweep only if all existing winning pairs remain strict wins, aggregate mean and P95 hold or improve, and the arithmetic and rollback suites still pass. Record ELF size and all remaining ties and losses.
