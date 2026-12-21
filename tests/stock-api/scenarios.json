@@ -1,0 +1,20 @@
+{
+  "protocol": 1,
+  "route": "POST /reservations",
+  "isolation": "read committed",
+  "durability": {"fsync": "on", "synchronous_commit": "on", "full_page_writes": "on"},
+  "http": "One common HTTP/JSON server, driver, connection-pool size and schema for all three policy variants. SQL executes a server-side function with a conditional UPDATE; its measured path includes HTTP.",
+  "domain": "Positive int32 SKU and quantity, nonnegative int32 stock, client-assigned UUID for both request and reservation ID. Unknown SKUs return 404 without claiming the ID. A committed acceptance (201) or shortage (409) is immutable. Same ID with different SKU or quantity returns 409 idempotency_conflict. remaining is the original committed observation.",
+  "cases": [
+    {"name":"exact","initial":5,"quantity":5,"status":201,"final":0},
+    {"name":"shortage_after_restock","initial":2,"quantity":3,"restock":8,"status":409,"final":8},
+    {"name":"id_conflicts","initial":5,"quantity":2,"other_initial":5,"final":3},
+    {"name":"last_unit","initial":1,"clients":8,"quantity":1,"accepted":1,"denied":7,"final":0},
+    {"name":"duplicate_race","initial":1,"clients":8,"quantity":1,"accepted_reservations":1,"final":0},
+    {"name":"unknown_and_invalid","initial":3,"final":3},
+    {"name":"rollback","initial":3,"quantity":2,"after_abort":3,"after_retry":1},
+    {"name":"lost_response","initial":3,"quantity":2,"final":1}
+  ],
+  "checks": "Compare response codes and bodies, final inventory and durable journal. Inject failure after the inventory update and before commit. Terminate the API after commit and before the response, restart it, then retry the same request.",
+  "load": "Closed loop, each worker owns one persistent HTTP connection. Rotate the three implementations over all six permutations for each workload. Exclude warm-up; measure wall-clock throughput and nearest-rank client P95/P99 including the committed response. Publish median of six round metrics, individual requests and all final states."
+}

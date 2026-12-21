@@ -1,0 +1,12 @@
+{
+  "clients": 8,
+  "rounds": 6,
+  "requests_per_round": 1024,
+  "warmup_per_round": 128,
+  "spread_skus": 64,
+  "initial_stock": 100000,
+  "quantity": 1,
+  "variants": ["sated", "rust", "sql"],
+  "workloads": ["hot", "spread"],
+  "seed": 20261221
+}
