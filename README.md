@@ -14,6 +14,9 @@ Build the 14-operation finance example with `sated build examples/solana/finance
 
 Read the [cross-target benchmark and reproduction guide](docs/comparison.md) for signed Solana vouchers, Solidity, Vyper, Yul, Huff, CosmWasm, Aptos Move and the cross-language inspection task.
 
+The [stock reservation HTTP API](docs/stock-api.md) compares a Sated service, handwritten Rust and a direct PostgreSQL function on durable inventory updates, retries and concurrent requests.
+
+
 ## Run the same reservation on Ethereum and Solana
 
 [Inventory](examples/portable/inventory.sated) takes two `u64` quantities and checks that the request fits. On Ethereum, `reserve(12, 5)` returns the ABI word for 7. A request for 12 out of 5 reverts at the source precondition. Install the EVM extra and the pinned Solidity compiler, then build from this checkout:

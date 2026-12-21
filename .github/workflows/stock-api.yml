@@ -1,0 +1,48 @@
+name: Stock reservation API
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  replay:
+    name: PostgreSQL stock API / races, retry and HTTP load
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17.12-bookworm
+        env:
+          POSTGRES_DB: stock
+          POSTGRES_PASSWORD: local-stock-ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d stock"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgresql://postgres:local-stock-ci@127.0.0.1:5432/stock
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Install pinned build and proof toolchains
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends postgresql-client elan
+          elan toolchain install "$(cat lean-toolchain)"
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup override set 1.100.1
+          python -m pip install -r tests/stock-api/requirements.txt
+      - name: Check Sated stock contract and publish receipt
+        run: python -m sated prove examples/portable/inventory.sated reserve --witness 12 5 --json > "$RUNNER_TEMP/stock-proof.json"
+      - name: Replay the fixtures and audit every HTTP load sample
+        run: |
+          python tools/run_stock_api.py --output "$RUNNER_TEMP/stock-evidence"
+          cp "$RUNNER_TEMP/stock-proof.json" "$RUNNER_TEMP/stock-evidence/proof.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: stock-api-evidence
+          path: ${{ runner.temp }}/stock-evidence/
+          if-no-files-found: error
