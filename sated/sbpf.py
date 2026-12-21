@@ -105,6 +105,19 @@ class SbpfEmitter(Emitter):
         return result
 
 
+class SbpfV2Emitter(SbpfEmitter):
+    def expr(self, node):
+        if node.kind == "binary" and node.ty == "u64" and node.at.text == "+":
+            left, right = (self.expr(child) for child in node.children)
+            result = self.temp(ty="u64")
+            self.fail(f"sated_word_add_carry({left}, {right}, &{result})", node.at, "u64 overflow")
+            return result
+        return super().expr(node)
+
+    def fail(self, condition, at, message, status=1):
+        super().fail(f"__builtin_expect(!!({condition}), 0)", at, message, status)
+
+
 def abi_fields(functions, ty, at):
     if ty in ("u64", "u128"):
         return [(None, ty)]
@@ -147,6 +160,7 @@ def emit_sbpf(functions, entry, *, version=3):
         reachable[fn.name.text] = fn
 
     include_function(entry)
+    emitter = SbpfV2Emitter if version == 2 else SbpfEmitter
     metered = not fits_call_budget(functions, entry)
     parts = [WIDE_SCALARS, WIDE_DIVISION, CONTEXT, declarations(types, printing=False)]
     if version == 2:
@@ -154,7 +168,7 @@ def emit_sbpf(functions, entry, *, version=3):
     for fn in reachable.values():
         if fn is entry:
             continue
-        parts.append("static __attribute__((always_inline)) inline " + SbpfEmitter(types, fn.returns, metered=metered).function(fn))
+        parts.append("static __attribute__((always_inline)) inline " + emitter(types, fn.returns, metered=metered).function(fn))
 
     # Solana's aligned loader ABI reserves 10,240 growth bytes after account data.
     # The validated lengths below make all following offsets independent of instruction contents.
@@ -186,7 +200,7 @@ def emit_sbpf(functions, entry, *, version=3):
         # Keep all Sated contracts, local evaluation and budget accounting in each path.
         path = replace(entry, name=replace(entry.name, text="::" + name), body=body,
                        requires=() if admitted else entry.requires)
-        parts.append("static __attribute__((always_inline)) inline " + SbpfEmitter(types, path.returns, metered=metered).function(path))
+        parts.append("static __attribute__((always_inline)) inline " + emitter(types, path.returns, metered=metered).function(path))
         code = [f"static __attribute__(({attribute})) uint64_t {name}(uint64_t *buf) {{",
                 f"  SatedContext ctx = {{.remaining = {CALL_BUDGET}}};",
                 f"  {ctype(path.returns)} result = sated_fn_{c_symbol(path.name.text)}({', '.join(args)});",

@@ -156,7 +156,7 @@ jobs:
           RUSTUP_TOOLCHAIN: 1.100.1
           SATED_PLATFORM_TOOLS: ${{ runner.temp }}/platform-tools
           CARGO_TARGET_DIR: ${{ runner.temp }}/finance/target
-        run: bash tools/replay_sbpf_v2.sh "$RUNNER_TEMP/range35" "$RUNNER_TEMP/finance/edges.csv" "$RUNNER_TEMP/range35-v2"
+        run: bash tools/replay_sbpf_v2.sh "$RUNNER_TEMP/range35" "$RUNNER_TEMP/finance/edges.csv" "$RUNNER_TEMP/range35-v2" .sbpf-ci/range35 .sbpf-ci/oracle
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: paired-rootbit35-sbpf-v2

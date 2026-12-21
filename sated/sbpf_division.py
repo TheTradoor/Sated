@@ -1,7 +1,17 @@
 """Lower unsigned wide division to the word division available in sBPF v3."""
 
 WIDE_DIVISION = """
-// The v3 target has native word division but no high-half multiply.
+#if SATED_SBPF_V2
+static __attribute__((always_inline)) inline int sated_word_add_carry(
+        uint64_t a, uint64_t b, uint64_t *result) {
+    int overflow = __builtin_add_overflow(a, b, result);
+    if (__builtin_constant_p(overflow)) return overflow;
+    // An unsigned sum wraps below either addend exactly when it carries.
+    // Keep that word comparison as a branch instead of materializing a Boolean.
+    __asm__("" : "+r"(b));
+    return *result < b;
+}
+#endif
 static __attribute__((always_inline)) inline uint64_t sated_checked_word_product(
         uint64_t a, uint64_t b, int *status) {
     if (__builtin_constant_p(a)) {
@@ -176,7 +186,13 @@ uint64_t sated_ratio_shared(
 
 static __attribute__((noinline)) uint64_t sated_decimal_ratio(uint64_t a, uint64_t b, int *status) {
     const uint64_t radix = UINT64_C(1000000000), scale = radix * radix;
+#if SATED_SBPF_V2
+    // Below 2^60 each upper limb is below 1.16e9. The two cross terms,
+    // their carry and the final quotient all fit u64.
+    if ((a | b) >> 60) return sated_ratio_shared(a, b, 0, scale, status);
+#else
     if (a > scale || b > scale) return sated_ratio_shared(a, b, 0, scale, status);
+#endif
     // Split both factors at radix. All products and the sum of cross terms fit u64.
     uint64_t ah = a / radix, al = sated_word_remainder(a, radix);
     uint64_t bh = b / radix, bl = sated_word_remainder(b, radix);
@@ -189,11 +205,14 @@ static __attribute__((always_inline)) inline uint64_t sated_muldiv_word(
             && (d <= UINT32_MAX || b < UINT64_MAX / d) && b <= d && bias < d) {
         // floor((a*b+bias)/d) <= a. The remainder product plus bias fits one word.
 #if SATED_SBPF_V2
-        uint64_t remainder = sated_word_remainder(a, d);
+        // Keep the product in a full word. Narrowing it can introduce
+        // redundant zero extensions on the v2 multiply/divide sequence.
+        uint64_t product = sated_word_remainder(a, d) * b;
+        __asm__("" : "+r"(product));
+        return (a / d) * b + (product + bias) / d;
 #else
-        uint64_t remainder = a % d;
+        return (a / d) * b + ((a % d) * b + bias) / d;
 #endif
-        return (a / d) * b + (remainder * b + bias) / d;
     }
     if (__builtin_constant_p(d) && d == UINT64_C(1000000000000000000)
             && __builtin_constant_p(bias) && !bias) {
@@ -208,6 +227,10 @@ static __attribute__((always_inline)) inline uint64_t sated_muldiv_word(
             // high < 2^32 and low < radix, so the doubled cross term fits a word.
             return high * high + (2 * high * low + (low * low) / radix) / radix;
         }
+#if SATED_SBPF_V2
+        // The accumulator initially represents exactly one decimal unit.
+        if (a == d) return b;
+#endif
         return sated_decimal_ratio(a, b, status);
     }
     return sated_ratio_shared(a, b, bias, d, status);
