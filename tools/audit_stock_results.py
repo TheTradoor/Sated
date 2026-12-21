@@ -1,4 +1,5 @@
 """Independently reconcile full stock receipt CSV with the published round and median tables."""
+
 import csv
 import hashlib
 import itertools
@@ -19,8 +20,13 @@ with (base / "latencies.csv").open() as f:
     rows = list(csv.DictReader(f))
 groups = defaultdict(list)
 ids = {row["request_id"] for row in rows}
-assert len(rows) == len(ids) == len(variants) * len(workloads) * profile["rounds"] * (
-    profile["requests_per_round"] + profile["warmup_per_round"]
+assert (
+    len(rows)
+    == len(ids)
+    == len(variants)
+    * len(workloads)
+    * profile["rounds"]
+    * (profile["requests_per_round"] + profile["warmup_per_round"])
 )
 for row in rows:
     groups[(int(row["round"]), row["workload"], row["variant"])].append(row)
@@ -56,8 +62,8 @@ for summary in report["rounds"]:
     n = len(measured)
     assert summary["count"] == n and summary["elapsed_ns"] == elapsed
     assert math.isclose(summary["requests_per_second"], n / (elapsed / 1e9))
-    assert summary["p95_ms"] == latencies[(95*n + 99)//100 - 1] / 1e6
-    assert summary["p99_ms"] == latencies[(99*n + 99)//100 - 1] / 1e6
+    assert summary["p95_ms"] == latencies[(95 * n + 99) // 100 - 1] / 1e6
+    assert summary["p99_ms"] == latencies[(99 * n + 99) // 100 - 1] / 1e6
     assert summary["verified_reservation_rows"] == len(group)
     assert summary["final_measured_stock_sum"] == expected_width * stock - n
 assert not groups
@@ -66,15 +72,20 @@ for workload in workloads:
     for r in report["rounds"]:
         if r["workload"] == workload:
             numbered[r["round"]][r["position"]] = r["variant"]
-    assert set(numbered) == set(range(1, profile["rounds"]+1))
-    orders = [tuple(position[i] for i in (1,2,3)) for position in numbered.values()]
+    assert set(numbered) == set(range(1, profile["rounds"] + 1))
+    orders = [tuple(position[i] for i in (1, 2, 3)) for position in numbered.values()]
     for permutation in itertools.permutations(variants):
-        assert orders.count(permutation) == profile["rounds"]//6
+        assert orders.count(permutation) == profile["rounds"] // 6
 assert len(report["summary"]) == len(workloads) * len(variants)
 for total in report["summary"]:
-    matching = [r for r in report["rounds"] if (r["variant"],r["workload"]) ==
-                (total["variant"],total["workload"])]
+    matching = [
+        r
+        for r in report["rounds"]
+        if (r["variant"], r["workload"]) == (total["variant"], total["workload"])
+    ]
     for key in ["requests_per_second", "p95_ms", "p99_ms"]:
         assert total[key] == statistics.median(r[key] for r in matching)
-print(f"{len(rows):,} raw receipts, all balances, {len(report['rounds'])} rounds and "
-      f"{len(report['summary'])} median rows reconciled")
+print(
+    f"{len(rows):,} raw receipts, all balances, {len(report['rounds'])} rounds and "
+    f"{len(report['summary'])} median rows reconciled"
+)

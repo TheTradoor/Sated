@@ -34,6 +34,7 @@ jobs:
           elan toolchain install "$(cat lean-toolchain)"
           rustup toolchain install 1.100.1 --profile minimal
           rustup override set 1.100.1
+          python -m pip install -r tests/stock-api/requirements.txt
       - name: Check Sated stock contract and publish receipt
         run: python -m sated prove examples/portable/inventory.sated reserve --witness 12 5 --json > "$RUNNER_TEMP/stock-proof.json"
       - name: Replay the fixtures and audit every HTTP load sample
