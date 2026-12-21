@@ -10,7 +10,7 @@ printf '%s\n' 'fn name() -> text { "😀" wrong }' > labels.sated
 nvim labels.sated
 ```
 
-Neovim underlines `wrong`. On that word, `:lua vim.diagnostic.open_float()` shows the compiler's message, `expected '}', found 'wrong'`. Delete the word. The underline clears without saving or restarting. For a project with imports, set `vim.g.sated_entry` to the absolute path of the entry file in your Neovim configuration. Otherwise the active Sated buffer is the entry.
+Neovim underlines `wrong`. On that word, `:lua vim.diagnostic.open_float()` shows the compiler's message, `expected '}', found 'wrong'`. Delete the word. The underline clears without saving or restarting. Discarding an edited import with `:bdelete!` also refreshes diagnostics in its caller using the saved import. For a project with imports, set `vim.g.sated_entry` to the absolute path of the entry file in your Neovim configuration. Otherwise the active Sated buffer is the entry.
 
 The adapter waits 100 ms after an edit, sends named modified or new Sated buffers to `sated check ENTRY --json --buffers`, and displays the latest check. Standard input is a UTF-8 JSON object mapping paths to full source text. Relative paths resolve from the CLI's working directory. The transport accepts up to 128 buffers and 8 MiB of JSON; each source retains the compiler's size limit. The compiler reports its first error, including errors in imports. The integration starts a CLI process per check and has no completion, refactoring or code actions.
 

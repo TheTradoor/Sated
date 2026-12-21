@@ -2,6 +2,7 @@
 local ns = vim.api.nvim_create_namespace("sated")
 local group = vim.api.nvim_create_augroup("SatedDiagnostics", { clear = true })
 local generation = 0
+local entry_buffer
 
 local function snapshots()
   local files = vim.empty_dict()
@@ -32,12 +33,24 @@ local function publish(items)
   end
 end
 
-vim.api.nvim_create_autocmd({"BufEnter", "TextChanged", "TextChangedI", "TextChangedP", "BufWritePost"}, {
+vim.api.nvim_create_autocmd({"BufEnter", "TextChanged", "TextChangedI", "TextChangedP", "BufWritePost", "BufUnload"}, {
   group = group, pattern = "*.sated",
   callback = function(event)
     generation = generation + 1
     local ticket = generation
-    local entry = vim.g.sated_entry or vim.api.nvim_buf_get_name(event.buf)
+    if event.event ~= "BufUnload" then
+      entry_buffer = event.buf
+    elseif entry_buffer == event.buf then
+      entry_buffer = nil
+    end
+    -- BufUnload runs before the buffer leaves the loaded set. The deferred
+    -- snapshot sees the discard; the ticket invalidates any older CLI reply.
+    local entry = vim.g.sated_entry
+    if not entry and entry_buffer then entry = vim.api.nvim_buf_get_name(entry_buffer) end
+    if not entry then
+      vim.diagnostic.reset(ns)
+      return
+    end
     vim.defer_fn(function()
       if ticket ~= generation then return end
       local cmd = {"sated", "check", entry, "--json", "--buffers"}
