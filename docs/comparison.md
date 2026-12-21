@@ -4,6 +4,8 @@ The finance and voucher workloads measure different operations. Finance checks a
 
 ## Solana finance
 
+For a newer baseline, see the [paired Rootbit v3.5 preview replay](rootbit35.md). The following figures use Rootbit v2.3.
+
 At Anza platform-tools v1.57, the finance ELF is 10,192 bytes, versus 10,216 for Rootbit. Sated averages 174.904 CU on release and 174.815 on development. Rootbit averages 238.478 and 238.360. Each corpus has 10,000 accepted cases for each of 14 operations. Every paired input on both corpora costs fewer CU in Sated. Release P95 is 424, and the maximum is 1,095. The vault uses 54 CU and the 5,000 full-width liquidity inputs have P95 449.
 
 Compiler changes include bounded tag dispatch, static call-budget accounting and shared checked arithmetic. The fee schedule averages 271.735 CU and vesting 60.581. The optimization used the published corpora. A separate 140,000-case corpus, seeded from the frozen ELF digest, gave 139,999 wins and one loss against Rootbit. In remove-liquidity case 5598, Sated used 182 CU and Rootbit used 172.

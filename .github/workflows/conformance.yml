@@ -119,6 +119,23 @@ jobs:
             ${{ runner.temp }}/finance/*.csv
             ${{ runner.temp }}/finance/development/*.csv
 
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: SrMessiSOL/rootbit
+          ref: ec5fd4d5fce63b28d5b73841d6b2885266edd277
+          path: .sbpf-ci/range35
+          persist-credentials: false
+      - name: Reproduce the v3.5 preview and pair the current Sated finance ELF
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.1
+          CARGO_TARGET_DIR: ${{ runner.temp }}/finance/target
+        run: bash tools/replay_rootbit35.sh .sbpf-ci/range35 .sbpf-ci/oracle "$RUNNER_TEMP/finance/bin/c/full.so" "$RUNNER_TEMP/range35"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: paired-rootbit35
+          path: ${{ runner.temp }}/range35/
+          if-no-files-found: error
+
   evm:
     name: Ethereum / Shanghai Yul replay
     runs-on: ubuntu-24.04
