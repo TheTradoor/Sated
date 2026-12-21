@@ -162,7 +162,8 @@ static __attribute__((noinline)) uint64_t sated_decimal_ratio(uint64_t a, uint64
     const uint64_t radix = UINT64_C(1000000000), scale = radix * radix;
     if (a > scale || b > scale) return sated_ratio_shared(a, b, 0, scale, status);
     // Split both factors at radix. All products and the sum of cross terms fit u64.
-    uint64_t ah = a / radix, al = a % radix, bh = b / radix, bl = b % radix;
+    uint64_t ah = a / radix, al = sated_word_remainder(a, radix);
+    uint64_t bh = b / radix, bl = sated_word_remainder(b, radix);
     return ah * bh + (ah * bl + bh * al + (al * bl) / radix) / radix;
 }
 
