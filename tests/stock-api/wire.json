@@ -1,0 +1,17 @@
+{
+  "protocol": "PostgreSQL TCP without HTTP",
+  "statement": "SELECT result,balance FROM reserve_stock($1,$2,$3)",
+  "driver": "psycopg[binary]==3.2.9",
+  "prepare": true,
+  "autocommit": true,
+  "clients": 8,
+  "rounds": 6,
+  "warmup_per_round": 128,
+  "requests_per_round": 1024,
+  "initial_stock": 100000,
+  "quantity": 1,
+  "spread_skus": 64,
+  "workloads": ["hot","spread"],
+  "seed": 20261221,
+  "scope": "Independent transport control using the same PL/pgSQL function, durability and distribution as the HTTP suite. Run after the HTTP comparison; keep its results separate. Verify every receipt and balance; retain individual timings and recompute median round nearest-rank P95/P99."
+}
