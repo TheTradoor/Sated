@@ -14,3 +14,9 @@ The first application target is a command-line tool that reads a schedule from a
 | 8 | Developer tooling and broader targets | Add editor diagnostics and formatting. Evaluate a second backend on the same conformance suite before promising a web, server, embedded, or chain target. |
 
 Each milestone needs a specification, runnable examples, regression tests, and a release receipt. Track the difference between a kernel-checked model theorem, an exhaustive finite input check, and a sampled test when making a public claim. Platform support and compiler correctness each need their own evidence.
+
+### Editor diagnostics on save
+
+Run `sated check path/to/main.sated --json` after saving a project file. Read the JSON array from stdout and replace the diagnostics from the previous check of that entry point. Success exits 0 and prints `[]`. A source error exits 2 and returns the first diagnostic. The compiler checks local imports, so use the diagnostic's file URI to select the document.
+
+Each diagnostic contains `uri`, `message` and a half-open `range`. Its start and end positions use zero-based lines and UTF-16 character offsets. A missing token at end of file has an empty range there. Errors without a token point to the start of the file.

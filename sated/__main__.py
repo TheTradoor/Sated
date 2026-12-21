@@ -107,6 +107,8 @@ def main(argv=None):
     ):
         sub = subs.add_parser(name, help=help_text)
         sub.add_argument("file", type=Path)
+        if name == "check":
+            sub.add_argument("--json", action="store_true", help="emit diagnostics with UTF-16 editor ranges")
         if name == "verify":
             sub.add_argument("entry", nargs="?", help="default: verify every function in source order")
             sub.add_argument("--max-cases", type=int, default=DEFAULT_MAX_CASES)
@@ -160,7 +162,7 @@ def main(argv=None):
     try:
         functions = load_project(args.file)
         if args.command == "check":
-            print(f"OK: {len(functions)} function(s) type-checked")
+            print("[]" if args.json else f"OK: {len(functions)} function(s) type-checked")
             return 0
         entries = functions.entry_points
         stream = functions.stream_entries.get(args.entry)
@@ -289,6 +291,19 @@ def main(argv=None):
         print(error.render(args.file), file=sys.stderr)
         return 1
     except (OSError, SatedError) as error:
+        if args.command == "check" and args.json:
+            path = args.file.absolute()
+            token = error.at if isinstance(error, SatedError) else None
+            line, start, end = 0, 0, 0
+            if token is not None:
+                if token.file:
+                    path = path.resolve().parent / token.file
+                line = token.line - 1
+                start, end = token.utf16_span
+            print(json.dumps([{"uri": path.as_uri(), "message": str(error),
+                               "range": {"start": {"line": line, "character": start},
+                                         "end": {"line": line, "character": end}}}]))
+            return 2
         print(error.render(args.file) if isinstance(error, SatedError) else str(error), file=sys.stderr)
         return 2
 

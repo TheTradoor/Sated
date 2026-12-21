@@ -1,5 +1,5 @@
 """Tokens, source locations, and the Sated grammar."""
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 import re
 import json
 
@@ -21,6 +21,9 @@ class Token:
     line: int
     column: int
     file: str = ""
+
+    # Preserve the original lexeme span when module resolution qualifies its name.
+    utf16_span: tuple[int, int] = field(default=(0, 0), compare=False, repr=False)
 
     @property
     def spelling(self):
@@ -110,19 +113,22 @@ def tokenize(source, file=""):
     if len(source.encode("utf-8")) > LIMIT_BYTES:
         raise SatedError(f"source exceeds {LIMIT_BYTES} bytes")
     line = column = 1
+    utf16_column = 0
     for match in LEXEME.finditer(source):
         value = match[0]
-        token = Token(value, line, column, file)
+        token_line, token_column, start = line, column, utf16_column
         lines = value.count("\n")
         if lines:
             line += lines
             column = len(value) - value.rfind("\n")
+            utf16_column = column - 1  # Only whitespace lexemes span lines.
         else:
             column += len(value)
+            utf16_column += len(value) if value.isascii() else len(value.encode("utf-16-le")) // 2
         if value.startswith("//") or value[0] in " \t\r\n":
             continue
-        yield token
-    yield Token("<end>", line, column, file)
+        yield Token(value, token_line, token_column, file, (start, utf16_column))
+    yield Token("<end>", line, column, file, (utf16_column, utf16_column))
 
 
 class Parser:

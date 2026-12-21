@@ -1,16 +1,16 @@
 # Sated development handoff
 
 ## Checkpoint
-Branch `docs/stock-api-evidence` starts at [main 972d3d5](https://github.com/TheTradoor/Sated/commit/972d3d5acdf55738d4bddd419015c94ca1cb9d92). No open PRs or issues at review time.
+Branch `feat/editor-diagnostics` starts at local stock audit checkpoint `20b0dab` on `docs/stock-api-evidence`, based on [main 972d3d5](https://github.com/TheTradoor/Sated/commit/972d3d5acdf55738d4bddd419015c94ca1cb9d92). No open PRs were listed during this session.
 
 ## Changes
-Added the six audited HTTP throughput and latency summaries and retry outcomes to [the stock API comparison](docs/stock-api.md#measured-http-results). The direct PostgreSQL control remains separately documented.
+Added [editor diagnostics on save](docs/roadmap.md#editor-diagnostics-on-save) through `sated check FILE --json`. The compiler returns the originating file URI, message and zero-based UTF-16 token range, including for local imports. A successful recheck returns an empty list. The [stock API audit](docs/stock-api.md#measured-http-results) remains in the preceding checkpoint.
 
 ## Verification
-The [successful main run](https://github.com/TheTradoor/Sated/actions/runs/50852811851) produced [artifact 17460587198](https://github.com/TheTradoor/Sated/actions/runs/50852811851/artifacts/17460587198). Its downloaded ZIP matched GitHub's SHA-256 digest. Compared load.json, wire.json and scenarios.json with the repository fixtures using cmp. Checked all 24 case/variant entries in correctness.json against the expected final stock and journal counts. Running `python3 tools/audit_stock_results.py /tmp/sated-check/load` reconciled 41,472 receipts, 36 rounds and six medians. These checks reused CI evidence. The live service, compiler suite and proof were not rerun locally.
+The two new subprocess tests failed before implementation. After preserving the original text diagnostic columns, `PYTHONPATH=tests python3 -m unittest test_editor_diagnostics test_modules test_cli test_language test_text` passed all 40 tests. They include a CRLF import containing an astral Unicode character, clearing the result after a fix, and a zero-length EOF diagnostic. All three tests in `python3 .github/test_handoff.py` passed. The full compiler, proof and backend suites were not run locally.
 
 ## Blockers
-No separate public website with published stock figures was identified for comparison. Website parity remains unverified.
+Publishing the stock audit and opening its PR require GitHub write access. Git push reached GitHub without credentials and gh has no authenticated session. The public stock benchmark page is still unidentified.
 
 ## Next
-For [roadmap item 8](docs/roadmap.md), start editor diagnostics. The current tests contain no language-server or editor diagnostic suite. Add a failing integration test for a malformed Sated file, expose its parser diagnostic with the correct editor range, and verify that fixing the source clears the diagnostic. If the public benchmark page becomes available, compare its figures against its named run.
+Publish branch `docs/stock-api-evidence` at `20b0dab`, open its PR against main and check CI. Review the editor changes relative to that checkpoint. For live diagnostics, add a test that sends an unsaved edit to an editor adapter, checks the updated UTF-16 range, then sends a fix and checks that diagnostics clear without a disk write.
