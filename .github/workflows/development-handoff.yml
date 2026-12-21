@@ -1,0 +1,24 @@
+name: Development handoff
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  handoff:
+    name: Check development progress
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 .github/test_handoff.py
+      - name: Compare the proposed result with the previous main
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 .github/check_handoff.py "$BASE" HEAD
