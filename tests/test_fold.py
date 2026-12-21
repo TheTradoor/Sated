@@ -90,6 +90,11 @@ class Fold(unittest.TestCase):
         later = ("fn id(x:u8)->u8{x} fn f(n:u64)->u8{"
                  "let v = fold i in n from a = 0 {if a > 0 {a - 1} else {a}}; id(v)}")
         cases.extend([
+            (fixed.replace("a > 0", "a > 0 && n > 0u128"), "4096", 3, "execution budget exhausted at fold"),
+            ("fn f(n:u8)->u8{fold i in n from a = 0 {if a > 0 || i == 2 {a + 1} else {a}}}",
+             "4", 0, "2"),
+            ("fn f(n:u8)->u8{fold i in n from a = 0 {if a > 0 && 1 / a > 0 {1} else {a}}}",
+             "4", 0, "0"),
             (fixed, "4095", 0, "0"),
             (fixed, "4096", 3, "execution budget exhausted at fold"),
             (fixed, str((1 << 128) - 1), 3, "execution budget exhausted at fold"),

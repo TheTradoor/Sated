@@ -49,7 +49,7 @@ def stable_fold_guard(node, index):
         return node.at.text != index
     if node.kind == "literal":
         return True
-    if node.kind == "field" or (node.kind == "binary" and node.at.text in ("==", "!=", "<", "<=", ">", ">=")):
+    if node.kind == "field" or (node.kind == "binary" and node.at.text in ("==", "!=", "<", "<=", ">", ">=", "&&", "||")):
         return all(stable_fold_guard(child, index) for child in node.children)
     return False
 

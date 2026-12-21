@@ -17,7 +17,7 @@ cp "$sated" bin/sated/full.so
 sha256sum -c <<'HASHES'
 12f6deb263de36b2832c680dd93c91c6ef630eb840701dd64e9e162fc0191c0a  full.csv
 d1e20ccedc37100b888cd8b567b6b022b22f544f9a7afd63a4cc52106335b88f  bin/rootbit/full.so
-834a3083af64bd527182193ca1b01581dc4b216250a6c2bda515eb09c42ed816  bin/sated/full.so
+f6855605072c1ac2ec971db7b13dc11d1dd0d7480b80329b71b1a7723b5404d3  bin/sated/full.so
 HASHES
 target=${CARGO_TARGET_DIR:-"$rb/suite/harness/target"}
 cargo build --locked --release --manifest-path "$rb/suite/harness/Cargo.toml" --target-dir "$target" --bin decisions
@@ -25,4 +25,5 @@ cargo build --locked --release --manifest-path "$rb/suite/harness/Cargo.toml" --
 echo '73031dbd5e6e939e7edc514c0b6c6fad546c146a3b949501f405e206a0cc4c38  rootbit.csv' | sha256sum -c -
 "$target/release/decisions" --full sated > sated.csv
 python "$tools/score_rootbit35.py" .
+python "$tools/profile_fee_range35.py" .
 sha256sum full.csv rootbit.csv sated.csv bin/*/full.so "$target/release/decisions" > hashes.txt
