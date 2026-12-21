@@ -8,6 +8,8 @@ Seed 350035 generates 10,000 accepted inputs per operation. Both programs receiv
 
 Each Sated win means lower CU on the same operation and case index. P95 is nearest rank over the stated population. The overall P95 uses all 140,000 observations. ELF size covers the complete 14-operation binary.
 
+For the subsequent optimization and the same 10,000 fee inputs grouped by mode and period, see [the fee profile](fee-range35.md).
+
 ## Results
 
 Rootbit averaged 139.96325 CU and Sated averaged 171.92220 CU (22.83% more). Rootbit used fewer CU on average for all 14 operations. Sated won individual cases in four operations. Fee schedule had the largest mean gap and the largest P95 gap. Rootbit’s ELF was 8,392 bytes and Sated’s was 10,112 bytes.
@@ -34,7 +36,7 @@ The [CI run](https://github.com/TheTradoor/Sated/actions/runs/50906961513/job/15
 
 ## Reproduce
 
-Use Linux x86-64, Python 3.12, Cargo/Rust 1.100.1 and Anza platform-tools v1.57. From the Sated checkout with `SATED_PLATFORM_TOOLS` pointing to the extracted toolchain, run:
+To reproduce the table above, use Sated revision `15edc18`. Use Linux x86-64, Python 3.12, Cargo/Rust 1.100.1 and Anza platform-tools v1.57. From the Sated checkout with `SATED_PLATFORM_TOOLS` pointing to the extracted toolchain, run:
 
 ```sh
 git clone https://github.com/SrMessiSOL/rootbit.git /tmp/range35-rootbit
