@@ -14,7 +14,7 @@ from .modules import load_project
 from .native import emit
 from .runtime import DEFAULT_MAX_CASES, Fault, Limit, Machine, compare, display, verify
 from .stream_io import StreamError, process
-from .syntax import SatedError, MAX_INTEGER, MAX_LIST, element_type, validate_text
+from .syntax import SatedError, LIMIT_BYTES, MAX_INTEGER, MAX_LIST, element_type, validate_text
 
 
 def unique_fields(pairs):
@@ -109,6 +109,8 @@ def main(argv=None):
         sub.add_argument("file", type=Path)
         if name == "check":
             sub.add_argument("--json", action="store_true", help="emit diagnostics with UTF-16 editor ranges")
+            sub.add_argument("--buffer", type=Path, metavar="FILE",
+                             help="check FILE using its unsaved UTF-8 contents from stdin")
         if name == "verify":
             sub.add_argument("entry", nargs="?", help="default: verify every function in source order")
             sub.add_argument("--max-cases", type=int, default=DEFAULT_MAX_CASES)
@@ -160,7 +162,14 @@ def main(argv=None):
         from .test_runner import run_tests
         return run_tests(args.path)
     try:
-        functions = load_project(args.file)
+        buffers = None
+        if args.command == "check" and args.buffer is not None:
+            try:
+                buffer_path = args.buffer.resolve()
+            except (OSError, RuntimeError) as error:
+                raise SatedError(f"cannot resolve buffer file: {error}") from None
+            buffers = {buffer_path: sys.stdin.buffer.read(LIMIT_BYTES + 1)}
+        functions = load_project(args.file, buffers=buffers)
         if args.command == "check":
             print("[]" if args.json else f"OK: {len(functions)} function(s) type-checked")
             return 0

@@ -1,16 +1,16 @@
 # Sated development handoff
 
 ## Checkpoint
-Branch `feat/editor-diagnostics` starts at local stock audit checkpoint `20b0dab` on `docs/stock-api-evidence`, based on [main 972d3d5](https://github.com/TheTradoor/Sated/commit/972d3d5acdf55738d4bddd419015c94ca1cb9d92). No open PRs were listed during this session.
+Branch `feat/editor-diagnostics` extends [255e97f](https://github.com/TheTradoor/Sated/commit/255e97f063fc42785b0be176f823a662f1434122), the published tree for local checkpoint `0cb8463`. Its parent [607d91e](https://github.com/TheTradoor/Sated/commit/607d91ea1048b576e97040bfb335d7817d73bb64) matches the tree of local stock audit `20b0dab`. [Stock audit PR #24](https://github.com/TheTradoor/Sated/pull/24) targets main.
 
 ## Changes
-Added [editor diagnostics on save](docs/roadmap.md#editor-diagnostics-on-save) through `sated check FILE --json`. The compiler returns the originating file URI, message and zero-based UTF-16 token range, including for local imports. A successful recheck returns an empty list. The [stock API audit](docs/stock-api.md#measured-http-results) remains in the preceding checkpoint.
+The [editor check](docs/roadmap.md#editor-diagnostics-on-save) accepts one unsaved file through `--buffer FILE` and stdin. The project loader substitutes those bytes when visiting that path, including an imported module or a new entry with no disk file. The same decoder, size bound, parser, type checker and UTF-16 diagnostic format apply.
 
 ## Verification
-The two new subprocess tests failed before implementation. After preserving the original text diagnostic columns, `PYTHONPATH=tests python3 -m unittest test_editor_diagnostics test_modules test_cli test_language test_text` passed all 40 tests. They include a CRLF import containing an astral Unicode character, clearing the result after a fix, and a zero-length EOF diagnostic. All three tests in `python3 .github/test_handoff.py` passed. The full compiler, proof and backend suites were not run locally.
+Two subprocess tests reproduced missing buffer support before implementation. Afterward, `PYTHONPATH=tests python3 -m unittest test_editor_diagnostics test_modules test_cli test_language test_text` passed 42 tests. The tests check a Unicode error range in a CRLF import, clear it with an unsaved fix, confirm unchanged disk contents, and exercise an empty or valid new entry without creating a file. All three handoff tests passed. Fetched both checkpoint branches from GitHub and compared their complete trees to the originals. The full compiler, proof and backend suites were not run locally.
 
 ## Blockers
-Publishing the stock audit and opening its PR require GitHub write access. Git push reached GitHub without credentials and gh has no authenticated session. The public stock benchmark page is still unidentified.
+Each invocation overlays one file. Concurrent unsaved changes across multiple files require a separate extension. See [PR #24 checks](https://github.com/TheTradoor/Sated/pull/24/checks) for current CI results. The public stock benchmark page remains unidentified.
 
 ## Next
-Publish branch `docs/stock-api-evidence` at `20b0dab`, open its PR against main and check CI. Review the editor changes relative to that checkpoint. For live diagnostics, add a test that sends an unsaved edit to an editor adapter, checks the updated UTF-16 range, then sends a fix and checks that diagnostics clear without a disk write.
+Add a regression where an entry point and its imported module both have unsaved edits that type-check only together. Extend the adapter to accept both snapshots in one check. Require the correct diagnostic URI and UTF-16 range when either buffer is invalid, and verify that both files on disk remain unchanged.

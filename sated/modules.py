@@ -11,6 +11,10 @@ from .syntax import SatedError, LIMIT_BYTES, Module, Parser, Token
 def read_source(path, label):
     with path.open("rb") as stream:
         data = stream.read(LIMIT_BYTES + 1)
+    return decode_source(data, label)
+
+
+def decode_source(data, label):
     at = Token("", 1, 1, label)
     if len(data) > LIMIT_BYTES:
         raise SatedError(f"source exceeds {LIMIT_BYTES} bytes", at)
@@ -20,7 +24,7 @@ def read_source(path, label):
         raise SatedError(f"expected UTF-8 source at byte {error.start + 1}", at) from None
 
 
-def load_project(entry):
+def load_project(entry, *, buffers=None):
     try:
         root = Path(entry).resolve()
     except (OSError, RuntimeError) as error:
@@ -41,10 +45,13 @@ def load_project(entry):
             return seen[path]
         if len(seen) + len(active) >= 128:
             raise SatedError("project exceeds 128 modules", origin)
-        if not path.is_file():
-            raise SatedError(f"module not found: {label(path)}", origin)
         try:
-            source = read_source(path, label(path))
+            if buffers is not None and path in buffers:
+                source = decode_source(buffers[path], label(path))
+            elif path.is_file():
+                source = read_source(path, label(path))
+            else:
+                raise SatedError(f"module not found: {label(path)}", origin)
         except OSError as error:
             raise SatedError(f"cannot read {label(path)}: {error.strerror}", origin) from None
         project.source_hashes[label(path)] = hashlib.sha256(source.encode("utf-8")).hexdigest()

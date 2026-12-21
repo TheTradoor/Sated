@@ -20,3 +20,5 @@ Each milestone needs a specification, runnable examples, regression tests, and a
 Run `sated check path/to/main.sated --json` after saving a project file. Read the JSON array from stdout and replace the diagnostics from the previous check of that entry point. Success exits 0 and prints `[]`. A source error exits 2 and returns the first diagnostic. The compiler checks local imports, so use the diagnostic's file URI to select the document.
 
 Each diagnostic contains `uri`, `message` and a half-open `range`. Its start and end positions use zero-based lines and UTF-16 character offsets. A missing token at end of file has an empty range there. Errors without a token point to the start of the file.
+
+For an unsaved edit, run `sated check path/to/main.sated --json --buffer path/to/edited.sated` and send the full edited UTF-8 text on standard input. The buffer can replace the entry point or one of its imported files, including a file that has no saved version yet. Other modules come from disk. Send a fresh snapshot after each edit and use only the response for the latest snapshot.
