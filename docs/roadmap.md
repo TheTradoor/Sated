@@ -22,3 +22,7 @@ Run `sated check path/to/main.sated --json` after saving a project file. Read th
 Each diagnostic contains `uri`, `message` and a half-open `range`. Its start and end positions use zero-based lines and UTF-16 character offsets. A missing token at end of file has an empty range there. Errors without a token point to the start of the file.
 
 For an unsaved edit, run `sated check path/to/main.sated --json --buffer path/to/edited.sated` and send the full edited UTF-8 text on standard input. The buffer can replace the entry point or one of its imported files, including a file that has no saved version yet. Other modules come from disk. Send a fresh snapshot after each edit and use only the response for the latest snapshot.
+
+### Live diagnostics in Neovim
+
+[Install and try the Neovim integration](editor.md). It checks the active project against the unsaved contents of multiple named Sated buffers and clears the underline after a successful edit.

@@ -14,6 +14,8 @@ Build the 14-operation finance example with `sated build examples/solana/finance
 
 Read the [cross-target benchmark and reproduction guide](docs/comparison.md) for signed Solana vouchers, Solidity, Vyper, Yul, Huff, CosmWasm, Aptos Move and the cross-language inspection task.
 
+For live compiler errors while editing, see the [Neovim setup and edit-and-fix example](docs/editor.md).
+
 The [stock reservation HTTP API](docs/stock-api.md) compares a Sated service, handwritten Rust and a direct PostgreSQL function on durable inventory updates, retries and concurrent requests.
 
 

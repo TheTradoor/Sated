@@ -83,6 +83,29 @@ def build(code, output, sources):
         os.replace(binary, output)
 
 
+def read_editor_buffers(stream):
+    # A batch has its own transport limit; each visited source retains LIMIT_BYTES.
+    limit = 8 * 1024 * 1024
+    data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise SatedError("editor snapshot exceeds 8 MiB")
+    try:
+        snapshot = json.loads(data.decode("utf-8"), object_pairs_hook=unique_fields)
+        if not isinstance(snapshot, dict) or len(snapshot) > 128:
+            raise SatedError("expected an object with at most 128 editor buffers")
+        buffers = {}
+        for name, source in snapshot.items():
+            if not name or not isinstance(source, str):
+                raise SatedError("expected file paths mapped to source text")
+            path = Path(name).resolve()
+            if path in buffers:
+                raise SatedError(f"duplicate editor buffer: {name}")
+            buffers[path] = source.encode("utf-8")
+        return buffers
+    except (ValueError, RuntimeError, OSError) as error:
+        raise SatedError(f"invalid editor snapshot: {error}") from None
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="sated", description=f"Sated — {FULL_NAME}.")
     parser.add_argument("--version", action="version", version=f"Sated {__version__}")
@@ -109,7 +132,9 @@ def main(argv=None):
         sub.add_argument("file", type=Path)
         if name == "check":
             sub.add_argument("--json", action="store_true", help="emit diagnostics with UTF-16 editor ranges")
-            sub.add_argument("--buffer", type=Path, metavar="FILE",
+            inputs = sub.add_mutually_exclusive_group()
+            inputs.add_argument("--buffers", action="store_true", help="read a JSON map of file paths to edited text from stdin")
+            inputs.add_argument("--buffer", type=Path, metavar="FILE",
                              help="check FILE using its unsaved UTF-8 contents from stdin")
         if name == "verify":
             sub.add_argument("entry", nargs="?", help="default: verify every function in source order")
@@ -169,6 +194,8 @@ def main(argv=None):
             except (OSError, RuntimeError) as error:
                 raise SatedError(f"cannot resolve buffer file: {error}") from None
             buffers = {buffer_path: sys.stdin.buffer.read(LIMIT_BYTES + 1)}
+        if args.command == "check" and args.buffers:
+            buffers = read_editor_buffers(sys.stdin.buffer)
         functions = load_project(args.file, buffers=buffers)
         if args.command == "check":
             print("[]" if args.json else f"OK: {len(functions)} function(s) type-checked")

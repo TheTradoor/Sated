@@ -34,6 +34,7 @@ def source_files():
     paths = [ROOT / "README.md", ROOT / "lean-toolchain", ROOT / "pyproject.toml",
              ROOT / ".gitignore", ROOT / ".github/workflows/conformance.yml"]
     paths.extend(ROOT / name for name in (
+        "editors/nvim/plugin/sated.lua", "tests/editor_neovim.lua", "tests/editor_clangd.lua",
         ".github/workflows/stock-api.yml", "examples/stock-api/Cargo.toml",
         "examples/stock-api/Cargo.lock", "examples/stock-api/build.rs",
         "examples/stock-api/src/main.rs", "examples/stock-api/schema.sql",

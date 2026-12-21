@@ -62,3 +62,17 @@ class EditorDiagnosticsTests(unittest.TestCase):
             self.assertEqual(error["uri"], entry.as_uri())
             self.assertIn("expected at least one function", error["message"])
             self.assertFalse(entry.exists())
+
+    def test_batch_errors_are_json_and_do_not_check_stale_disk_text(self):
+        with tempfile.TemporaryDirectory() as directory:
+            entry = Path(directory) / "main.sated"
+            entry.write_text("fn main() -> u8 { 1 }")
+            for data in ("[1]", '{"a":1}', '{"a":"x","./a":"y"}', "{"):
+                with self.subTest(data=data):
+                    run = subprocess.run([sys.executable, "-m", "sated", "check", str(entry),
+                                          "--json", "--buffers"], input=data, text=True,
+                                         capture_output=True)
+                    self.assertEqual(run.returncode, 2)
+                    error, = json.loads(run.stdout)
+                    self.assertEqual(error["uri"], entry.as_uri())
+                    self.assertTrue(error["message"])

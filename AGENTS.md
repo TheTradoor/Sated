@@ -32,3 +32,20 @@ Use GitHub as the shared record across sessions. Never rely on chat history alon
 - Verify the remote commit and checks. Report the PR or commit URL, actual test
   status and next step. Never call local work synced or pending CI green.
   Merge only when authorized and all applicable checks pass.
+
+## Maintain the Sated website
+
+Every merged milestone includes a review of the developer-facing pages at
+https://sated-language.bollish-eth.chatgpt.site. Update affected features,
+targets, examples, setup commands, editor tooling, guarantees, limitations and
+benchmarks. Internal changes can leave accurate pages as they are. Website
+updates and deployments are authorized as part of development. Preserve the
+existing audience and access settings.
+
+Test the exact published commands. For benchmark tables, verify each value
+against the commit and CI run named on that page, retain workload, units and
+measurement boundaries, and report ties, losses and regressions as well as wins.
+Build and check the site, deploy it and verify the affected page and evidence
+links. Record the live URL, source revision and deployment outcome in HANDOFF.md.
+When site access is unavailable, finish the repository work and record the
+affected page, required edit and evidence link for the account with access.
