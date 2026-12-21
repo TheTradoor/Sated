@@ -117,6 +117,23 @@ fn main() {
                 writeln!(file, "{d},{a},{b},{bias},{value}").unwrap();
             }
         }
+        if d == 1_000_000_000_000_000_000 {
+            let radix = 1_000_000_000;
+            let first_overflow = (1u64 << 32) * radix;
+            let mut squares = vec![0, 1, max];
+            for boundary in [radix, radix * 2, d - radix, d, first_overflow] {
+                squares.extend([boundary - 1, boundary, boundary + 1]);
+            }
+            for _ in 0..256 {
+                squares.extend([word() % d, word()]);
+            }
+            for a in squares {
+                let q = u128::from(a) * u128::from(a) / u128::from(d);
+                let expected = u64::try_from(q).ok().map(|v| v.to_le_bytes().to_vec());
+                let input = [a, 0, 0, 2].map(u64::to_le_bytes).concat();
+                run(&format!("square({a})/{d}"), pid, 8, rw(), input, expected);
+            }
+        }
         if d == 0 {
             for a in [0, 1, 2, (1 << 32) - 1, 1 << 32, max - 1, max] {
                 let limit = max / a.max(1);

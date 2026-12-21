@@ -548,4 +548,9 @@ theorem decimal_ratio (ah al bh bl r : Nat) (hr : 0 < r) :
   rw [expand, ← Nat.div_div_eq_div_mul, Nat.mul_add_div hr]
   rw [Nat.add_assoc, Nat.mul_add_div hr]
 
+/-- A decimal square needs only one split and one cross product. -/
+theorem decimal_square (h l r : Nat) (hr : 0 < r) :
+    ((h*r+l)*(h*r+l))/(r*r) = h*h + (2*h*l+(l*l)/r)/r := by
+  simpa only [Nat.two_mul, Nat.add_mul] using decimal_ratio h l h l r hr
+
 end Sated.FixedScale

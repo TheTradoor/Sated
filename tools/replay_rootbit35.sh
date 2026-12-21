@@ -17,7 +17,7 @@ cp "$sated" bin/sated/full.so
 sha256sum -c <<'HASHES'
 12f6deb263de36b2832c680dd93c91c6ef630eb840701dd64e9e162fc0191c0a  full.csv
 d1e20ccedc37100b888cd8b567b6b022b22f544f9a7afd63a4cc52106335b88f  bin/rootbit/full.so
-f6855605072c1ac2ec971db7b13dc11d1dd0d7480b80329b71b1a7723b5404d3  bin/sated/full.so
+9c4ec542d5cc84d4807a1ecaad42d9503847d5c4fe4127a6d3a5c45ac075d445  bin/sated/full.so
 HASHES
 target=${CARGO_TARGET_DIR:-"$rb/suite/harness/target"}
 cargo build --locked --release --manifest-path "$rb/suite/harness/Cargo.toml" --target-dir "$target" --bin decisions

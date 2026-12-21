@@ -143,7 +143,7 @@ static __attribute__((always_inline)) inline uint64_t sated_div_scaled(
 
 #if SATED_SHARED_RATIOS
 // Large dispatchers share the wide arithmetic to avoid duplicating division code.
-static __attribute__((noinline)) uint64_t sated_ratio_shared(
+static __attribute__((noinline, minsize)) uint64_t sated_ratio_shared(
         uint64_t a, uint64_t b, uint64_t bias, uint64_t d, int *status) {
     SatedU128 product = sated_word_product_inline(a, b);
     uint64_t hi = product >> 64, lo = (uint64_t)product;
@@ -175,7 +175,15 @@ static __attribute__((always_inline)) inline uint64_t sated_muldiv_word(
         return (a / d) * b + ((a % d) * b + bias) / d;
     }
     if (__builtin_constant_p(d) && d == UINT64_C(1000000000000000000)
-            && __builtin_constant_p(bias) && !bias) return sated_decimal_ratio(a, b, status);
+            && __builtin_constant_p(bias) && !bias) {
+        if (__builtin_constant_p(a == b) && a == b && a <= UINT64_C(1000000000000000000)) {
+            const uint64_t radix = UINT64_C(1000000000);
+            uint64_t high = a / radix, low = sated_word_remainder(a, radix);
+            // In this domain both limbs are at most radix; the cross term fits a word.
+            return high * high + (2 * high * low + (low * low) / radix) / radix;
+        }
+        return sated_decimal_ratio(a, b, status);
+    }
     return sated_ratio_shared(a, b, bias, d, status);
 }
 #else
