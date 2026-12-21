@@ -16,13 +16,14 @@ fn biased(a:u64,b:u64,x:u64)->u64 {
     else { ((a.u128*b.u128+x.u128)/${scale}u64.u128).u64 }
 }
 fn multiply(a:u64,b:u64)->u64 { a*b }
+fn square(a:u64)->u64 { (a.u128*a.u128/${scale}u64.u128).u64 }
 fn check(a:u64,b:u64,x:u64,op:u64)->u64 requires op>=0u64 && op<=4u64; {
     if op==1u64 { multiply(a,b) } else {
-        if op==2u64 { (a.u128*a.u128/${scale}u64.u128).u64 } else { biased(a,b,x) }
+        if op==2u64 { square(a) } else { biased(a,b,x) }
     }
 }
 SATED
     python -m sated build "$out/rule.sated" check --target sbpf -o "$out/program.so"
-    "$runner" "$out/program.so" --fixed "$scale" "$out/vm.csv"
+    "$runner" "$out/program.so" --fixed-compact "$scale" "$out/vm.csv"
 done
 python tools/check_formal.py --fixed-scale-vm "$out/vm.csv" > "$out/audit.json"

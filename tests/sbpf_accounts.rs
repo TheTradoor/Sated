@@ -75,7 +75,7 @@ fn main() {
         println!("{count} checked {} boundary transactions", args[1]);
         return;
     }
-    if args[1] == "--fixed" {
+    if args[1] == "--fixed" || args[1] == "--fixed-compact" {
         let d: u64 = args[2].parse().unwrap();
         let mut observations = args.get(3).map(|path| {
             std::fs::OpenOptions::new().create(true).append(true).open(path).unwrap()
@@ -117,7 +117,7 @@ fn main() {
                 writeln!(file, "{d},{a},{b},{bias},{value}").unwrap();
             }
         }
-        if d == 1_000_000_000_000_000_000 {
+        if args[1] == "--fixed-compact" && d == 1_000_000_000_000_000_000 {
             let radix = 1_000_000_000;
             let first_overflow = (1u64 << 32) * radix;
             let mut squares = vec![0, 1, max];
