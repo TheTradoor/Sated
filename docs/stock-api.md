@@ -39,10 +39,9 @@ python tools/run_stock_api.py --output /tmp/stock-evidence
 python -m sated prove examples/portable/inventory.sated reserve --witness 12 5 --json
 ```
 
-The first command installs the schema, builds the API, tests every frozen scenario, benchmarks all three modes, then independently reconciles the raw CSV, persisted balances and journal. The fault-injection binary is separate from the measured release binary. Injecting a journal failure tests rollback after the inventory change. Terminating a server after commit and before its HTTP response tests an ambiguous client outcome and same-key recovery on a fresh server process. The Lean theorem covers the source-level inventory arithmetic; transaction and HTTP guarantees are exercised against the real host.
+The runner installs the schema, builds the API, tests every frozen scenario, benchmarks all three HTTP modes and the direct SQL connection, then checks the raw samples, persisted balances and journal. The fault-injection binary is separate from the measured release binary. Injecting a journal failure tests rollback after the inventory change. Terminating a server after commit and before its HTTP response tests an ambiguous client outcome and same-key recovery on a fresh server process. The Lean theorem covers the source-level inventory arithmetic; transaction and HTTP guarantees are exercised against the real host.
 
 See [scenarios](../tests/stock-api/scenarios.json) and [load profile](../tests/stock-api/load.json). Each of six rounds measures 1,024 successful reservations after 128 warmups with eight persistent clients. One workload shares one SKU; the other spreads orders evenly across 64. Inputs have the same quantities and SKU distribution across modes, using disjoint row and request IDs. The run balances all six variant orders, records full-response latency and checks every persisted receipt and final stock. The summaries report median throughput and median round P95/P99 (nearest-rank). Raw rounds and request samples are published by the [stock API workflow](https://github.com/TheTradoor/Sated/actions/workflows/stock-api.yml). Hardware, durability settings, client overhead and the fraction of contended or rejected operations affect results.
-
 
 ## Direct PostgreSQL control
 
