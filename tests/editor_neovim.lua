@@ -40,5 +40,27 @@ assert(vim.wait(5000, function() return #vim.diagnostic.get() == 0 end))
 -- Confirm that the two unsaved edits together passed, and neither reached disk.
 assert(vim.fn.readfile(dep)[1] == bad)
 assert(vim.fn.readfile(entry)[1]:match("labels%.name"))
+-- The hidden import is renamed only in memory. Discard it from the caller's
+-- window, so there is no BufEnter or edit to trigger a coincidental recheck.
+local saved = 'fn name() -> text { "saved" }'
+vim.fn.writefile({saved}, dep)
+edit(main, vim.fn.readfile(entry)[1])
+diagnostic(main, first, first + 4, "module 'labels' has no such export 'name'")
+local function discard_import()
+  vim.cmd("bdelete! " .. mod)
+  assert(vim.api.nvim_get_current_buf() == main)
+  assert(vim.wait(5000, function() return #vim.diagnostic.get(main) == 0 end),
+         "caller diagnostic persisted after discarding the imported buffer")
+  assert(vim.fn.readfile(dep)[1] == saved)
+end
+discard_import()
+
+-- The active caller also works as an implicit entry point.
+vim.g.sated_entry = nil
+mod = open(dep)
+edit(mod, 'fn label() -> text { "renamed" }')
+open(entry)
+diagnostic(main, first, first + 4, "module 'labels' has no such export 'name'")
+discard_import()
 vim.fn.delete(dir, "rf")
-print("open, UTF-8 byte underline, two unsaved edits and clear: passed")
+print("open, UTF-8 byte underline, two unsaved edits, discard and clear: passed")
