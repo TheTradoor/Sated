@@ -14,7 +14,7 @@ from .modules import load_project
 from .native import emit
 from .runtime import DEFAULT_MAX_CASES, Fault, Limit, Machine, compare, display, verify
 from .stream_io import StreamError, process
-from .syntax import SatedError, MAX_INTEGER, MAX_LIST, element_type, validate_text
+from .syntax import SatedError, LIMIT_BYTES, MAX_INTEGER, MAX_LIST, element_type, validate_text
 
 
 def unique_fields(pairs):
@@ -83,6 +83,29 @@ def build(code, output, sources):
         os.replace(binary, output)
 
 
+def read_editor_buffers(stream):
+    # A batch has its own transport limit; each visited source retains LIMIT_BYTES.
+    limit = 8 * 1024 * 1024
+    data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise SatedError("editor snapshot exceeds 8 MiB")
+    try:
+        snapshot = json.loads(data.decode("utf-8"), object_pairs_hook=unique_fields)
+        if not isinstance(snapshot, dict) or len(snapshot) > 128:
+            raise SatedError("expected an object with at most 128 editor buffers")
+        buffers = {}
+        for name, source in snapshot.items():
+            if not name or not isinstance(source, str):
+                raise SatedError("expected file paths mapped to source text")
+            path = Path(name).resolve()
+            if path in buffers:
+                raise SatedError(f"duplicate editor buffer: {name}")
+            buffers[path] = source.encode("utf-8")
+        return buffers
+    except (ValueError, RuntimeError, OSError) as error:
+        raise SatedError(f"invalid editor snapshot: {error}") from None
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="sated", description=f"Sated — {FULL_NAME}.")
     parser.add_argument("--version", action="version", version=f"Sated {__version__}")
@@ -107,6 +130,12 @@ def main(argv=None):
     ):
         sub = subs.add_parser(name, help=help_text)
         sub.add_argument("file", type=Path)
+        if name == "check":
+            sub.add_argument("--json", action="store_true", help="emit diagnostics with UTF-16 editor ranges")
+            inputs = sub.add_mutually_exclusive_group()
+            inputs.add_argument("--buffers", action="store_true", help="read a JSON map of file paths to edited text from stdin")
+            inputs.add_argument("--buffer", type=Path, metavar="FILE",
+                             help="check FILE using its unsaved UTF-8 contents from stdin")
         if name == "verify":
             sub.add_argument("entry", nargs="?", help="default: verify every function in source order")
             sub.add_argument("--max-cases", type=int, default=DEFAULT_MAX_CASES)
@@ -158,9 +187,18 @@ def main(argv=None):
         from .test_runner import run_tests
         return run_tests(args.path)
     try:
-        functions = load_project(args.file)
+        buffers = None
+        if args.command == "check" and args.buffer is not None:
+            try:
+                buffer_path = args.buffer.resolve()
+            except (OSError, RuntimeError) as error:
+                raise SatedError(f"cannot resolve buffer file: {error}") from None
+            buffers = {buffer_path: sys.stdin.buffer.read(LIMIT_BYTES + 1)}
+        if args.command == "check" and args.buffers:
+            buffers = read_editor_buffers(sys.stdin.buffer)
+        functions = load_project(args.file, buffers=buffers)
         if args.command == "check":
-            print(f"OK: {len(functions)} function(s) type-checked")
+            print("[]" if args.json else f"OK: {len(functions)} function(s) type-checked")
             return 0
         entries = functions.entry_points
         stream = functions.stream_entries.get(args.entry)
@@ -289,6 +327,19 @@ def main(argv=None):
         print(error.render(args.file), file=sys.stderr)
         return 1
     except (OSError, SatedError) as error:
+        if args.command == "check" and args.json:
+            path = args.file.absolute()
+            token = error.at if isinstance(error, SatedError) else None
+            line, start, end = 0, 0, 0
+            if token is not None:
+                if token.file:
+                    path = path.resolve().parent / token.file
+                line = token.line - 1
+                start, end = token.utf16_span
+            print(json.dumps([{"uri": path.as_uri(), "message": str(error),
+                               "range": {"start": {"line": line, "character": start},
+                                         "end": {"line": line, "character": end}}}]))
+            return 2
         print(error.render(args.file) if isinstance(error, SatedError) else str(error), file=sys.stderr)
         return 2
 
