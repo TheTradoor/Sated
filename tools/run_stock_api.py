@@ -116,9 +116,13 @@ def main():
     for name in ["scenarios.json", "load.json", "wire.json"]:
         shutil.copy(FIXTURES / name, output / name)
     metadata = {
-        "git_revision": subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
-        ).strip(),
+        "git_revision": (
+            subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+            ).strip()
+            if (ROOT / ".git").exists()
+            else None
+        ),
         "github_run_id": os.getenv("GITHUB_RUN_ID"),
         "rustc": subprocess.check_output(["rustc", "-Vv"], text=True).strip(),
         "cargo_lock_sha256": digest(APP / "Cargo.lock"),

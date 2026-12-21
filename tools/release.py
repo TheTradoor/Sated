@@ -33,6 +33,13 @@ def capture(command, cwd, expected=0, *, env_overrides=None):
 def source_files():
     paths = [ROOT / "README.md", ROOT / "lean-toolchain", ROOT / "pyproject.toml",
              ROOT / ".gitignore", ROOT / ".github/workflows/conformance.yml"]
+    paths.extend(ROOT / name for name in (
+        ".github/workflows/stock-api.yml", "examples/stock-api/Cargo.toml",
+        "examples/stock-api/Cargo.lock", "examples/stock-api/build.rs",
+        "examples/stock-api/src/main.rs", "examples/stock-api/schema.sql",
+        "tests/stock-api/scenarios.json", "tests/stock-api/load.json",
+        "tests/stock-api/wire.json", "tests/stock-api/requirements.txt",
+    ))
     paths.extend(ROOT / "sated" / "starter" / Path(name).name for name in STARTER_PATHS)
     for folder, extension in (("sated", "*.py"), ("tools", "*.py"), ("tests", "*.py"),
                               ("tests", "*.satedtest"), ("tests", "*.rs"), ("tests", "*.ts"), ("tests", "*.csv"), ("tools", "*.sh"), ("tests", "Cargo.toml"), ("tests", "Cargo.lock"),
