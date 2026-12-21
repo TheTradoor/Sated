@@ -57,3 +57,5 @@ python tools/profile_fee_range35.py /tmp/after
 ```
 
 The optimized archive also contains trace-before.json and trace-after.json. The trace replays rebuild each measured ELF, reconcile every visited instruction to its CU count, and use the same case keys as the complete replay.
+
+The [decimal-square follow-up](decimal-square35.md) replays this corpus after specializing the 14 squares in case 9401.
