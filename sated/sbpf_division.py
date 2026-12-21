@@ -32,6 +32,10 @@ static __attribute__((always_inline)) inline uint64_t sated_checked_word_product
 // An exact u64-by-u64 product using native word multiplies. The middle
 // columns carry into the high word; the ordinary word product supplies lo.
 static __attribute__((always_inline)) inline SatedU128 sated_word_product_inline(uint64_t a, uint64_t b) {
+#if SATED_SBPF_V2
+    // v2 supplies both the low multiply and the unsigned high-half multiply.
+    return (SatedU128)a * b;
+#else
     uint64_t al = (uint32_t)a, bl = (uint32_t)b, ah = a >> 32, bh = b >> 32;
     uint64_t partial = al * bh + ((al * bl) >> 32);
     // Keep the native word operations visible to LLVM. When a fits 32 bits
@@ -40,6 +44,7 @@ static __attribute__((always_inline)) inline SatedU128 sated_word_product_inline
     uint64_t high = partial >> 32;
     if (ah) high = ah * bh + high + ((ah * bl + (uint32_t)partial) >> 32);
     return ((SatedU128)high << 64) | (a * b);
+#endif
 }
 
 // Share the full product on dynamic-divisor paths. Inlining it at fixed
@@ -84,7 +89,7 @@ static inline uint64_t sated_quotient_digit(uint64_t top, uint64_t next, uint64_
 }
 
 // Divide (hi:lo) by d, with 0 < d and hi < d. The quotient fits one word.
-#if SATED_SHARED_RATIOS
+#if SATED_SHARED_RATIOS && !SATED_SBPF_V2
 static __attribute__((always_inline)) inline
 #else
 static __attribute__((noinline))
@@ -143,14 +148,25 @@ static __attribute__((always_inline)) inline uint64_t sated_div_scaled(
 
 #if SATED_SHARED_RATIOS
 // Large dispatchers share the wide arithmetic to avoid duplicating division code.
-static __attribute__((noinline)) uint64_t sated_ratio_shared(
+#if SATED_SBPF_V2
+static __attribute__((always_inline)) inline
+#else
+static __attribute__((noinline))
+#endif
+uint64_t sated_ratio_shared(
         uint64_t a, uint64_t b, uint64_t bias, uint64_t d, int *status) {
+#if SATED_SBPF_V2
+    // A word product plus a word bias always fits in two words.
+    SatedU128 numerator = sated_word_product_inline(a, b) + bias;
+    uint64_t hi = numerator >> 64, lo = (uint64_t)numerator;
+#else
     SatedU128 product = sated_word_product_inline(a, b);
     uint64_t hi = product >> 64, lo = (uint64_t)product;
     if (__builtin_expect(bias != 0, 0)) {
         lo += bias;
         if (lo < bias) ++hi;
     }
+#endif
     if (hi >= d) {
         *status = 1;
         return 0;
@@ -172,7 +188,12 @@ static __attribute__((always_inline)) inline uint64_t sated_muldiv_word(
     if (__builtin_constant_p(d) && d && d < (UINT64_C(1) << 48)
             && (d <= UINT32_MAX || b < UINT64_MAX / d) && b <= d && bias < d) {
         // floor((a*b+bias)/d) <= a. The remainder product plus bias fits one word.
-        return (a / d) * b + ((a % d) * b + bias) / d;
+#if SATED_SBPF_V2
+        uint64_t remainder = sated_word_remainder(a, d);
+#else
+        uint64_t remainder = a % d;
+#endif
+        return (a / d) * b + (remainder * b + bias) / d;
     }
     if (__builtin_constant_p(d) && d == UINT64_C(1000000000000000000)
             && __builtin_constant_p(bias) && !bias) {

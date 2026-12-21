@@ -1,6 +1,7 @@
 """Lower a checked Sated function to a Solana sBPF v3 program with a fixed word ABI."""
 from dataclasses import replace
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -21,6 +22,17 @@ SECTIONS {
   . = 0x100000000;
   .text : { *(.text*) } :text
   /DISCARD/ : { *(.eh_frame*) *(.dynamic*) *(.dynsym*) *(.dynstr*) *(.rel.*) *(.gnu.hash*) *(.hash*) *(.comment*) }
+}
+"""
+
+# v2 uses section-based loading and needs its .text section headers.
+V2_LINKER_SCRIPT = """
+PHDRS { text PT_LOAD FLAGS(5); }
+SECTIONS {
+  . = SIZEOF_HEADERS;
+  .text : { *(.text*) } :text
+  .rodata : { *(.rodata*) *(.data.rel.ro*) } :text
+  /DISCARD/ : { *(.dynamic*) *(.hash*) *(.gnu.hash*) *(.dynsym*) *(.dynstr*) *(.rel.*) *(.comment*) *(.eh_frame*) }
 }
 """
 
@@ -102,7 +114,7 @@ def abi_fields(functions, ty, at):
     raise SatedError("sBPF ABI expects u64, u128 or flat records of these integers", at)
 
 
-def emit_sbpf(functions, entry):
+def emit_sbpf(functions, entry, *, version=3):
     inputs = [abi_fields(functions, ty, token) for token, ty in entry.params]
     outputs = abi_fields(functions, entry.returns, entry.name)
     reachable = {}
@@ -137,6 +149,8 @@ def emit_sbpf(functions, entry):
     include_function(entry)
     metered = not fits_call_budget(functions, entry)
     parts = [WIDE_SCALARS, WIDE_DIVISION, CONTEXT, declarations(types, printing=False)]
+    if version == 2:
+        parts.insert(0, "#define SATED_SBPF_V2 1")
     for fn in reachable.values():
         if fn is entry:
             continue
@@ -220,7 +234,7 @@ def emit_sbpf(functions, entry):
             key = id(arm)
             if key not in names:
                 names[key] = f"sated_arm_{tag}"
-                inline = arm is arms[hot] or small_arm(functions[arm.at.text])
+                inline = arm is arms[hot] or small_arm(functions[arm.at.text], limit=160 if version == 2 else 80)
                 emit_path(names[key], arm, "always_inline" if inline else "noinline,minsize", admitted=True)
             if tag != hot:
                 cold.append((tag, names[key]))
@@ -240,37 +254,42 @@ def emit_sbpf(functions, entry):
     return "\n".join(parts)
 
 
-def link_sbpf(source, root, work, *, symbol_map=False):
+def link_sbpf(source, root, work, *, symbol_map=False, version=3):
     """Link the tracing ELF with section headers and the stripped deployment ELF."""
     llvm = root / "llvm"
     clang = llvm / "bin/clang"
-    libs = list((root / "rust/lib/rustlib/sbpfv3-solana-solana/lib").glob("libcompiler_builtins-*.rlib"))
+    target = f"sbpfv{version}"
+    libs = list((root / f"rust/lib/rustlib/{target}-solana-solana/lib").glob("libcompiler_builtins-*.rlib"))
     if not clang.is_file() or len(libs) != 1:
         raise SatedError("sBPF build needs Anza platform-tools v1.57 via --platform-tools or SATED_PLATFORM_TOOLS")
     (work / "program.c").write_text(source)
-    (work / "program.ld").write_text(LINKER_SCRIPT)
+    (work / "program.ld").write_text(V2_LINKER_SCRIPT if version == 2 else LINKER_SCRIPT)
     commands = [
-        [clang, "-target", "sbpfv3", "-mcpu=v3", "-O2", "-ffreestanding", "-fno-builtin",
+        [clang, "-target", target, f"-mcpu=v{version}", "-O2", "-ffreestanding", "-fno-builtin",
          "-fno-jump-tables", "-ffunction-sections", "-fdata-sections", "-c", "program.c", "-o", "program.o"],
         [llvm / "bin/ld.lld", "--no-undefined", "-z", "notext", "-shared", "-Bsymbolic", "--entry",
          "entrypoint", "-T", "program.ld", "--gc-sections", "--strip-all",
-         *(["-Map=link.map"] if symbol_map else []), "-L", llvm / "lib/sbpfv3",
+         *(["-Map=link.map"] if symbol_map else []), "-L", llvm / "lib" / target,
          "-o", "full.so", "program.o", "-lc", libs[0]],
-        [llvm / "bin/llvm-objcopy", "--strip-sections", "full.so", "program.so"],
     ]
+    if version == 3:
+        commands.append([llvm / "bin/llvm-objcopy", "--strip-sections", "full.so", "program.so"])
     for command in commands:
         result = subprocess.run(command, cwd=work)
         if result.returncode:
             raise SatedError(f"{command[0].name} failed (exit {result.returncode})")
 
+    if version == 2:
+        shutil.copyfile(work / "full.so", work / "program.so")
 
-def build_sbpf(functions, entry, output, platform):
+
+def build_sbpf(functions, entry, output, platform, *, version=3):
     if any(output.resolve() == source or (output.exists() and output.samefile(source))
            for source in functions.sources):
         raise SatedError("choose an output different from the source file")
-    source = emit_sbpf(functions, entry)
+    source = emit_sbpf(functions, entry, version=version)
     root = Path(platform or os.environ.get("SATED_PLATFORM_TOOLS", "")).resolve()
     with tempfile.TemporaryDirectory(prefix=".sated-sbpf-", dir=output.parent) as tmp:
         work = Path(tmp).resolve()
-        link_sbpf(source, root, work)
+        link_sbpf(source, root, work, version=version)
         os.replace(work / "program.so", output)
