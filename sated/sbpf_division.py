@@ -175,7 +175,20 @@ static __attribute__((always_inline)) inline uint64_t sated_muldiv_word(
         return (a / d) * b + ((a % d) * b + bias) / d;
     }
     if (__builtin_constant_p(d) && d == UINT64_C(1000000000000000000)
-            && __builtin_constant_p(bias) && !bias) return sated_decimal_ratio(a, b, status);
+            && __builtin_constant_p(bias) && !bias) {
+        if (__builtin_constant_p(a == b) && a == b) {
+            const uint64_t radix = UINT64_C(1000000000);
+            // (2^32 * radix)^2 / scale is exactly 2^64.
+            if (a >= (UINT64_C(1) << 32) * radix) {
+                *status = 1;
+                return 0;
+            }
+            uint64_t high = a / radix, low = sated_word_remainder(a, radix);
+            // high < 2^32 and low < radix, so the doubled cross term fits a word.
+            return high * high + (2 * high * low + (low * low) / radix) / radix;
+        }
+        return sated_decimal_ratio(a, b, status);
+    }
     return sated_ratio_shared(a, b, bias, d, status);
 }
 #else
