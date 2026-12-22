@@ -43,7 +43,7 @@ but loses size; five operations still contain losses and compute budget ties.
 
 ## Reproduction
 
-Build the exact candidate with Anza platform-tools v1.57:
+Build this wallet checkpoint at [70d67cb](https://github.com/TheTradoor/Sated/commit/70d67cbe99a9082a565229bb2f20dc8c84119a11) with Anza platform-tools v1.57:
 
 ```sh
 python -m sated build examples/solana/finance.sated dispatch \

@@ -11,6 +11,24 @@ U128 = (1 << 128) - 1
 
 
 class MachineWords(unittest.TestCase):
+    def test_guarded_ratio_requires_identical_checked_operands(self):
+        from sated.checker import load
+        from sated.sbpf import guarded_word_ratio
+
+        source = """fn f(a:u64,b:u64,c:u64,d:u64)->u64 {
+            if a <= 4294967295u64 && b-c <= 4294967295u64 {
+                a*(b-c)/d
+            } else { (a.u128*(b-c).u128/d.u128).u64 }
+        }"""
+        node = load(source)["f"].body
+        self.assertIs(guarded_word_ratio(node), node.children[2])
+        for changed in (source.replace("4294967295", "4294967296"),
+                        source.replace("/d.u128", "/a.u128"),
+                        source.replace("a*(b-c)", "a*(c-b)"),
+                        source.replace("b-c <=", "b <="),
+                        "fn id(v:u64)->u64 { v } " + source.replace("b-c", "id(b)-c")):
+            self.assertIsNone(guarded_word_ratio(load(changed)["f"].body))
+
     def test_local_return_limits_and_branch_targets(self):
         from sated.sbpf_returns import local_returns
 

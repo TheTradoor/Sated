@@ -759,4 +759,11 @@ theorem saturating_word_add (a b : Nat) (hb : b < word) :
     (if word ≤ a + b then word - 1 else a + b) := by
   split <;> split <;> omega
 
+/-- On the guarded arm both the product and its floor quotient fit a word. -/
+theorem guarded_ratio_fits (a b d amax bmax : Nat)
+    (ha : a ≤ amax) (hb : b ≤ bmax) (hmax : amax * bmax < word) :
+    a * b < word ∧ a * b / d < word := by
+  have h := Nat.lt_of_le_of_lt (Nat.mul_le_mul ha hb) hmax
+  exact ⟨h, Nat.lt_of_le_of_lt (Nat.div_le_self _ _) h⟩
+
 end Sated.FixedScale
