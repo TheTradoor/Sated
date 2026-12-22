@@ -26,7 +26,7 @@ fn claim(x:Input)->Output requires x.b > 0u64 && x.a <= x.b && x.c <= x.b;
     Output(1u64, ratios(x.a,x.d,x.b),
         if x.a <= 4294967295u64 && x.b-x.c <= 4294967295u64 {
             x.a*(x.b-x.c)/x.b
-        } else { ratios(x.a,x.b-x.c,x.b) },
+        } else { (x.a.u128*(x.b-x.c).u128/x.b.u128).u64 },
         0u64,0u64,0u64)
 }
 

@@ -168,8 +168,52 @@ class SbpfEmitter(Emitter):
         return result
 
 
+def guarded_word_ratio(node):
+    """Use the v2 wide product for both arms of a guarded word ratio."""
+    if node.kind != "if" or node.ty != "u64":
+        return None
+    guard, narrow, wide = node.children
+    operands = word_muldiv_operands(wide)
+    if (not operands or operands[2] is not None or operands[4]
+            or guard.kind != "binary" or guard.at.text != "&&"
+            or narrow.kind != "binary" or narrow.at.text != "/"):
+        return None
+    product, divisor = narrow.children
+    if product.kind != "binary" or product.at.text != "*":
+        return None
+
+    def key(expr):
+        # Subtraction can reject. Both arms evaluate the same ordered operands,
+        # including this subtraction, and the sBPF failure result is identical.
+        if expr.kind in ("name", "literal"):
+            return expr.kind, expr.ty, expr.at.text
+        if expr.kind == "field" or (expr.kind == "binary" and expr.at.text == "-"):
+            children = tuple(key(child) for child in expr.children)
+            if None not in children:
+                return expr.kind, expr.ty, expr.at.text, children
+        return None
+
+    factors = product.children
+    narrow_args = [key(x) for x in (*factors, divisor)]
+    if None in narrow_args or narrow_args != [key(operands[i]) for i in (0, 1, 3)]:
+        return None
+    bound = 1
+    for check, factor in zip(guard.children, factors, strict=True):
+        if check.kind != "binary" or check.at.text != "<=":
+            return None
+        value, maximum = check.children
+        if (factor.ty != "u64" or maximum.kind != "literal" or maximum.ty != "u64"
+                or key(value) != key(factor)):
+            return None
+        bound *= int(maximum.at.text.partition("u")[0])
+    return wide if bound <= MAX_INTEGER["u64"] else None
+
+
 class SbpfV2Emitter(SbpfEmitter):
     def expr(self, node):
+        ratio = guarded_word_ratio(node)
+        if ratio is not None:
+            return super().expr(ratio)
         saturated_sub = word_saturating_sub_operands(node)
         if saturated_sub is not None:
             value, decrement = (self.expr(child) for child in saturated_sub)
