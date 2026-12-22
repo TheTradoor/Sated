@@ -555,6 +555,39 @@ theorem small_ratio (a b bias d : Nat) (hd : 0 < d) :
     ac_rfl
   rw [split, Nat.mul_add_div hd]
 
+/-- Reusing the high and low 21-bit limbs gives the exact fractional payout.
+    Both products and the sum feeding the final division fit unsigned words. -/
+theorem shared_fraction21 (paid units raised : Nat) (pos : 0 < raised)
+    (bound : raised < 4398046511104) (paidBound : paid ≤ raised) (unitsBound : units ≤ raised) :
+    let radix := 2097152
+    let high := paid / radix * units
+    let low := paid % radix * units
+    high < word ∧ low < word ∧ high % raised * radix + low < word ∧
+      high / raised * radix + (high % raised * radix + low) / raised = paid * units / raised ∧
+      paid * units / raised ≤ paid := by
+  dsimp only
+  have h : paid / 2097152 ≤ 2097151 := by omega
+  have l : paid % 2097152 ≤ 2097151 := by omega
+  have u : units ≤ 4398046511103 := by omega
+  have hh := Nat.mul_le_mul h u
+  have ll := Nat.mul_le_mul l u
+  have rr := Nat.mod_lt (paid / 2097152 * units) pos
+  have split : (paid / 2097152 * units) * 2097152 + paid % 2097152 * units = paid * units := by
+    rw [Nat.mul_right_comm, ← Nat.add_mul, Nat.mul_comm (paid / 2097152), Nat.div_add_mod]
+  refine ⟨by unfold word; omega, by unfold word; omega, by unfold word; omega, ?_, ?_⟩
+  · rw [← small_ratio _ _ _ _ pos, split]
+  · apply Nat.div_le_of_le_mul
+    simpa [Nat.mul_comm] using Nat.mul_le_mul_left paid unitsBound
+
+/-- Removing whole units before the fractional product preserves the payout.
+    The checked word sum is bounded by the original units. -/
+theorem shared_payout (paid units raised : Nat) (pos : 0 < raised) (bound : paid ≤ raised) :
+    paid * (units / raised) + paid * (units % raised) / raised = paid * units / raised ∧
+    paid * units / raised ≤ units := by
+  constructor
+  · simpa [Nat.mul_comm, Nat.add_zero] using (small_ratio units paid 0 raised pos).symm
+  · exact Nat.div_le_of_le_mul (Nat.mul_le_mul_right units bound)
+
 /-- The two base-r digits of each operand give the quotient at scale r squared. -/
 theorem decimal_ratio (ah al bh bl r : Nat) (hr : 0 < r) :
     ((ah*r+al)*(bh*r+bl))/(r*r) =

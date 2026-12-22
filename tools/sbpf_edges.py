@@ -13,6 +13,11 @@ def cases(candidate, oracle):
     for raised in (1, (1 << 40) - 1, 1 << 40, (1 << 40) + 1, top):
         for used in sorted({0, raised - 1, raised}):
             yield (2, raised, raised, used, top, 0, 0, 0, 0, 0)
+    # The two fractional products share paid. Exercise limb carries, the
+    # 42-bit denominator cutoff and a maximal payout multiplier.
+    for raised in ((1 << 42) - 1, 1 << 42, (1 << 42) + 1):
+        for paid in ((1 << 21) - 1, 1 << 21, raised - 1):
+            yield (2, paid, raised, 1, top, 0, 0, 0, 0, 0)
     for paid, raised, used in ((0, 0, 0), (2, 1, 1), (1, 1, 2)):
         yield (2, paid, raised, used, top, 0, 0, 0, 0, 0)
     for balance in (0, 1, top):
