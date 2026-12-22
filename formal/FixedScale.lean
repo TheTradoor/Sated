@@ -615,6 +615,11 @@ theorem word_add_carry (a b : Nat) (ha : a < word) (hb : b < word) :
     rw [Nat.mod_eq_sub_mod carry, Nat.mod_eq_of_lt small]
     exact ⟨fun _ => carry, fun _ => by omega⟩
 
+/-- The v2 three-instruction lowering implements unsigned saturating subtraction. -/
+theorem word_saturating_sub (value decrement : Nat) :
+    (if decrement < value then value - decrement else 0) = value - decrement := by
+  split <;> omega
+
 /-- The guarded wrap_add helper and a widened sum reduced modulo 2^64 agree. -/
 theorem guarded_wrap_add (a b : Nat) (ha : a < word) (hb : b < word) :
     (if a > word - 1 - b then a - (word - 1 - b) - 1 else a+b) = (a+b) % word := by

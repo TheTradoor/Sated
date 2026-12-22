@@ -171,7 +171,7 @@ def main(argv=None):
             sub.add_argument("--target", choices=("native", "sbpf", "sbpf-v2", "evm", "wasm"), default="native")
             sub.add_argument("--first-tag", type=int, help="check this bounded dispatch tag first on sBPF")
             sub.add_argument("--leaf-tag", type=int, help="prefer this tag within a small dispatch subtree on sBPF v2")
-            sub.add_argument("--return-limit", type=int, choices=(0, 1, 2, 4, 8), default=0,
+            sub.add_argument("--return-limit", type=int, choices=(0, 1, 2, 4, 5, 8), default=0,
                              help="inline sBPF v2 return sequences up to this instruction count")
             sub.add_argument("--platform-tools", type=Path, help="path to Anza platform-tools for sBPF")
     args = parser.parse_args(argv)

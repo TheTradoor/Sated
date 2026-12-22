@@ -9,6 +9,13 @@ static __attribute__((always_inline)) inline uint64_t sated_word_saturating_add(
     return value;
 }
 
+static __attribute__((always_inline)) inline uint64_t sated_word_saturating_sub(
+        uint64_t value, uint64_t decrement) {
+    __asm__("jge %0, %1, +1\\n\\tmov64 %0, %1\\n\\tsub64 %0, %1"
+            : "+&r"(value) : "r"(decrement));
+    return value;
+}
+
 static __attribute__((always_inline)) inline int sated_word_add_carry(
         uint64_t a, uint64_t b, uint64_t *result) {
     int overflow = __builtin_add_overflow(a, b, result);
