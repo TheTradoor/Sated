@@ -13,9 +13,9 @@ mkdir "$out"
 mkdir -p "$out/bin/sated" "$out/bin/rootbit" "$out/wide"
 cp "$reference/full.csv" "$out/"
 cp "$reference/bin/rootbit/full.so" "$out/bin/rootbit/"
-python -m sated build examples/solana/finance.sated dispatch --target sbpf-v2 --first-tag 9 --leaf-tag 11 --subtree-tag 1 --return-limit 5 -o "$out/bin/sated/full.so"
+python -m sated build examples/solana/finance.sated dispatch --target sbpf-v2 --first-tag 9 --leaf-tag 11 --subtree-tag 1 --return-limit 5 --outline-scalar scaled_power -o "$out/bin/sated/full.so"
 sha256sum "$out/bin/sated/full.so"
-echo "7e02d450f6b3bf2004c9a6d5c25bb9c66c3cbc38c3a8804c12d14202e3ad5e26  $out/bin/sated/full.so" | sha256sum -c -
+echo "f50bbf6f59b1011bcb80300642334d84a3a2e39ae124d5b5b79535db8927f287  $out/bin/sated/full.so" | sha256sum -c -
 (cd "$out" && "$runner/decisions" --full rootbit >rootbit.csv && "$runner/decisions" --full sated >sated.csv)
 cmp "$out/rootbit.csv" "$reference/rootbit.csv"
 python tools/score_rootbit35.py "$out" --require-overall --require-wins 1 3 4 5 6 7 9 11 12

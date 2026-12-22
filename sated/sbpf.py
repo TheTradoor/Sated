@@ -242,7 +242,7 @@ def abi_fields(functions, ty, at):
     raise SatedError("sBPF ABI expects u64, u128 or flat records of these integers", at)
 
 
-def emit_sbpf(functions, entry, *, version=3, first_tag=None, leaf_tag=None, subtree_tags=()):
+def emit_sbpf(functions, entry, *, version=3, first_tag=None, leaf_tag=None, subtree_tags=(), outline_scalar=None):
     inputs = [abi_fields(functions, ty, token) for token, ty in entry.params]
     outputs = abi_fields(functions, entry.returns, entry.name)
     reachable = {}
@@ -275,6 +275,12 @@ def emit_sbpf(functions, entry, *, version=3, first_tag=None, leaf_tag=None, sub
         reachable[fn.name.text] = fn
 
     include_function(entry)
+    if outline_scalar is not None:
+        helper = reachable.get(outline_scalar)
+        if (version != 2 or helper is None or helper is entry or helper.returns != "u64"
+                or len(helper.params) > 4 or any(ty != "u64" for _, ty in helper.params)):
+            raise SatedError("--outline-scalar needs a reachable sBPF v2 helper returning u64 "
+                             "with at most four u64 parameters", entry.name)
     emitter = SbpfV2Emitter if version == 2 else SbpfEmitter
     metered = not fits_call_budget(functions, entry)
     parts = [WIDE_SCALARS, WIDE_DIVISION, CONTEXT, declarations(types, printing=False)]
@@ -295,7 +301,9 @@ static __attribute__((always_inline)) inline uint64_t sated_reject(void) {
     for fn in reachable.values():
         if fn is entry:
             continue
-        parts.append("static __attribute__((always_inline)) inline " + emitter(types, fn.returns, metered=metered).function(fn))
+        attribute = ("__attribute__((noinline))" if fn.name.text == outline_scalar
+                     else "__attribute__((always_inline)) inline")
+        parts.append(f"static {attribute} " + emitter(types, fn.returns, metered=metered).function(fn))
 
     # Solana's aligned loader ABI reserves 10,240 growth bytes after account data.
     # The validated lengths below make all following offsets independent of instruction contents.
@@ -466,12 +474,12 @@ def link_sbpf(source, root, work, *, symbol_map=False, version=3, return_limit=0
 
 
 def build_sbpf(functions, entry, output, platform, *, version=3, first_tag=None,
-               leaf_tag=None, subtree_tags=(), return_limit=0):
+               leaf_tag=None, subtree_tags=(), return_limit=0, outline_scalar=None):
     if any(output.resolve() == source or (output.exists() and output.samefile(source))
            for source in functions.sources):
         raise SatedError("choose an output different from the source file")
     source = emit_sbpf(functions, entry, version=version, first_tag=first_tag,
-                       leaf_tag=leaf_tag, subtree_tags=subtree_tags)
+                       leaf_tag=leaf_tag, subtree_tags=subtree_tags, outline_scalar=outline_scalar)
     root = Path(platform or os.environ.get("SATED_PLATFORM_TOOLS", "")).resolve()
     with tempfile.TemporaryDirectory(prefix=".sated-sbpf-", dir=output.parent) as tmp:
         work = Path(tmp).resolve()

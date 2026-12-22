@@ -209,6 +209,7 @@ uint64_t sated_ratio_shared(
     uint64_t lo = (uint64_t)product + bias;
     // The low addition carries exactly when its wrapped sum is below the bias.
     uint64_t hi = (uint64_t)(product >> 64) + (lo < bias);
+    if (hi && hi < d) return sated_div_pair(lo, hi, d);
 #else
     SatedU128 product = sated_word_product_inline(a, b);
     uint64_t hi = product >> 64, lo = (uint64_t)product;
@@ -221,15 +222,31 @@ uint64_t sated_ratio_shared(
         *status = 1;
         return 0;
     }
+#if SATED_SBPF_V2
+    // The wide case returned above, and hi >= d rejected a zero divisor.
+    return lo / d;
+#else
     return hi ? sated_div_pair(lo, hi, d) : lo / d;
+#endif
 }
 
-static __attribute__((noinline)) uint64_t sated_decimal_ratio(uint64_t a, uint64_t b, int *status) {
+#if SATED_SBPF_V2
+static __attribute__((noinline)) uint64_t sated_wide_decimal(uint64_t a, uint64_t b, int *status) {
+    return sated_ratio_shared(a, b, 0, UINT64_C(1000000000000000000), status);
+}
+static __attribute__((always_inline)) inline
+#else
+static __attribute__((noinline))
+#endif
+uint64_t sated_decimal_ratio(uint64_t a, uint64_t b, int *status) {
     const uint64_t radix = UINT64_C(1000000000), scale = radix * radix;
 #if SATED_SBPF_V2
     // Below 2^60 each upper limb is below 1.16e9. The two cross terms,
     // their carry and the final quotient all fit u64.
-    if ((a | b) >> 60) return sated_ratio_shared(a, b, 0, scale, status);
+    uint64_t top = (a | b) >> 60;
+    // Test the shifted bits directly instead of materializing the wide threshold.
+    __asm__("" : "+r"(top));
+    if (top) return sated_wide_decimal(a, b, status);
 #else
     if (a > scale || b > scale) return sated_ratio_shared(a, b, 0, scale, status);
 #endif
