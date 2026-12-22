@@ -715,7 +715,7 @@ theorem budget_mode_guard (mode requested : Nat) :
   omega
 
 /-- The v2 branch lowering implements the source-level saturating word sum. -/
-theorem saturating_word_add (a b : Nat) (ha : a < word) (hb : b < word) :
+theorem saturating_word_add (a b : Nat) (hb : b < word) :
     (if a > word - 1 - b then word - 1 else a + b) =
     (if word ≤ a + b then word - 1 else a + b) := by
   split <;> split <;> omega
