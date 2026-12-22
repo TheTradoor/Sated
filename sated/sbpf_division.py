@@ -271,6 +271,13 @@ static __attribute__((always_inline)) inline uint64_t sated_muldiv_word(
         // The accumulator initially represents exactly one decimal unit.
         if (a == d) return b;
 #endif
+#if SATED_SBPF_V2
+        // With zero bias and a nonzero fixed divisor, zero and identity
+        // products have exact word results. Both operands were evaluated.
+        if (__builtin_expect(!a || !b, 0)) return 0;
+        if (a == d) return b;
+        if (b == d) return a;
+#endif
         return sated_decimal_ratio(a, b, status);
     }
     return sated_ratio_shared(a, b, bias, d, status);
