@@ -89,7 +89,8 @@ def bounded_arms(entry, word_at):
     return word, hot, arms
 
 
-def balanced_cases(word, cases, hot, low=0, high=(1 << 64) - 1, leaf_tag=None, root_pivot=None):
+def balanced_cases(word, cases, hot, low=0, high=(1 << 64) - 1, leaf_tag=None,
+                   root_pivot=None, subtree_tags=()):
     """Emit equality guards only where a preceding comparison leaves a second possible tag."""
     if len(cases) == 1:
         tag, name = cases[0]
@@ -103,7 +104,17 @@ def balanced_cases(word, cases, hot, low=0, high=(1 << 64) - 1, leaf_tag=None, r
             if tag == leaf_tag:
                 rest = cases[:index] + cases[index + 1:]
                 return (f"if ({word} == UINT64_C({tag})) return {name}(buf); "
-                        + balanced_cases(word, rest, hot, low, high))
+                        + balanced_cases(word, rest, hot, low, high,
+                                         subtree_tags=subtree_tags))
+    if subtree_tags and len(cases) <= 4:
+        for preferred in subtree_tags:
+            for index, (tag, name) in enumerate(cases):
+                if tag == preferred:
+                    rest = cases[:index] + cases[index + 1:]
+                    remaining = tuple(item for item in subtree_tags if item != tag)
+                    return (f"if ({word} == UINT64_C({tag})) return {name}(buf); "
+                            + balanced_cases(word, rest, hot, low, high,
+                                             leaf_tag=leaf_tag, subtree_tags=remaining))
     middle = len(cases) // 2
     if root_pivot is not None:
         # Split the original tag range before balancing its remaining leaves.
@@ -111,6 +122,9 @@ def balanced_cases(word, cases, hot, low=0, high=(1 << 64) - 1, leaf_tag=None, r
         if 0 < cut < len(cases):
             middle = cut
     pivot = cases[middle - 1][0]
-    left = balanced_cases(word, cases[:middle], hot, low, pivot, leaf_tag)
-    right = balanced_cases(word, cases[middle:], hot, pivot + 1, high, leaf_tag)
+
+    left = balanced_cases(word, cases[:middle], hot, low, pivot, leaf_tag,
+                          subtree_tags=subtree_tags)
+    right = balanced_cases(word, cases[middle:], hot, pivot + 1, high, leaf_tag,
+                           subtree_tags=subtree_tags)
     return f"if ({word} <= UINT64_C({pivot})) {{ {left} }} else {{ {right} }}"

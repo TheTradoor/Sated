@@ -171,14 +171,17 @@ def main(argv=None):
             sub.add_argument("--target", choices=("native", "sbpf", "sbpf-v2", "evm", "wasm"), default="native")
             sub.add_argument("--first-tag", type=int, help="check this bounded dispatch tag first on sBPF")
             sub.add_argument("--leaf-tag", type=int, help="prefer this tag within a small dispatch subtree on sBPF v2")
+            sub.add_argument("--subtree-tag", type=int, action="append", default=[],
+                             help="prefer this tag within its small balanced dispatch subtree on sBPF v2")
             sub.add_argument("--return-limit", type=int, choices=(0, 1, 2, 4, 5, 8), default=0,
                              help="inline sBPF v2 return sequences up to this instruction count")
             sub.add_argument("--platform-tools", type=Path, help="path to Anza platform-tools for sBPF")
     args = parser.parse_args(argv)
     if args.command == "build" and args.first_tag is not None and args.target not in ("sbpf", "sbpf-v2"):
         parser.error("--first-tag requires an sBPF target")
-    if args.command == "build" and (args.leaf_tag is not None or args.return_limit) and args.target != "sbpf-v2":
-        parser.error("--leaf-tag and --return-limit require the sbpf-v2 target")
+    if args.command == "build" and (args.leaf_tag is not None or args.subtree_tag
+                                    or args.return_limit) and args.target != "sbpf-v2":
+        parser.error("--leaf-tag, --subtree-tag and --return-limit require the sbpf-v2 target")
     # subprocess polls child pipes with a signed 32-bit millisecond timeout on Linux.
     if args.command == "prove" and not 1 <= args.timeout <= (2**31 - 1) // 1000:
         parser.error("--timeout must be a positive whole number of seconds within the system poll limit")
@@ -221,7 +224,8 @@ def main(argv=None):
                 raise SatedError("sBPF requires a pure function entry")
             build_sbpf(functions, entries[args.entry], args.output, args.platform_tools,
                        version=2 if args.target == "sbpf-v2" else 3, first_tag=args.first_tag,
-                       leaf_tag=args.leaf_tag, return_limit=args.return_limit)
+                       leaf_tag=args.leaf_tag, subtree_tags=args.subtree_tag,
+                       return_limit=args.return_limit)
             print(f"Built {args.output}")
             return 0
         if stream and args.command == "build" and args.target != "native":
