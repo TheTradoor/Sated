@@ -102,6 +102,45 @@ fn scaled_power(base:u64,k:u64)->u64 requires k <= 65535u64;
     // Any remaining positive exponent of a zero base contributes zero.
     if p.base == 0u64 && p.exponent > 0u64 { 0u64 } else { p.factor }
 }
+// Multiply a scaled factor by a base already split at 10^9. The upper
+// bounds admit all decimal units and keep each intermediate in one word.
+fn decimal_limb_product(a:u64,h:u64,l:u64)->u64
+    requires h <= 1073741823u64 && l <= 1073741823u64 && a <= 1152921504606846975u64;
+{
+    let ah = a/1000000000u64;
+    let al = a%1000000000u64;
+    ah*h+(ah*l+al*h+(al*l)/1000000000u64)/1000000000u64
+}
+fn basis_point_step(p:Power)->Power {
+    let h = p.base/1000000000u64;
+    let l = p.base%1000000000u64;
+    let factor = if p.exponent%2u64 == 1u64 { decimal_limb_product(p.factor,h,l) } else { p.factor };
+    Power(factor,ratios(p.base,p.base,1000000000000000000u64),p.exponent/2u64)
+}
+fn basis_point_power(r:u64,k:u64)->u64 requires r <= 10000u64 && k <= 65535u64;
+{
+    // The first four powers of r/10000 are exact at scale 10^18.
+    let square = r*r;
+    let digit = k%4u64;
+    let factor = if digit < 2u64 {
+        if digit == 0u64 { 1000000000000000000u64 } else { r*100000000000000u64 }
+    } else {
+        if digit == 2u64 { square*10000000000u64 } else { square*r*1000000u64 }
+    };
+    let p = fold j in 13 from state = Power(factor,square*square*100u64,k/4u64) {
+        if state.base > 0u64 && state.exponent > 1u64 { basis_point_step(state) } else { state }
+    };
+    if p.exponent == 0u64 { p.factor } else {
+        if p.base == 0u64 { 0u64 } else { decimal_limb_product(p.factor,p.base/1000000000u64,p.base%1000000000u64) }
+    }
+}
+fn fee_power_price(b:u64,r:u64,k:u64)->u64 {
+    let p = basis_point_power(r,k);
+    (b*(p/1000000000u64)+(b*(p%1000000000u64))/1000000000u64)/1000000000u64
+}
+fn exponential_price(b:u64,r:u64,k:u64)->u64 {
+    if k <= 1u64 { if k == 0u64 { b } else { b*r/10000u64 } } else { fee_power_price(b,r,k) }
+}
 fn elapsed_periods(x:Input)->u64 {
     if x.g < x.f { x.c } else { min64(x.c,(x.g-x.f)/x.d) }
 }
@@ -113,7 +152,7 @@ fn schedule(x:Input)->Output
 {
     let price = if x.a == 0u64 || x.d == 0u64 { x.b } else {
         if x.a == 1u64 { x.b-elapsed_periods(x)*x.e } else {
-            ratios(x.b,scaled_power((10000u64-x.e)*100000000000000u64,elapsed_periods(x)),1000000000000000000u64)
+            exponential_price(x.b,10000u64-x.e,elapsed_periods(x))
         }
     };
     let variable = ceil_ratio(x.h*x.h,x.i,100000000000u64);

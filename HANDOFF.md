@@ -2,30 +2,30 @@
 
 ## Checkpoint
 
-[PR 54](https://github.com/TheTradoor/Sated/pull/54), branch `perf/carry-quotient-remainder`, follows [PR 53](https://github.com/TheTradoor/Sated/pull/53) from main a645656b29f7b6e0b80646f65b800cbb2cc64fdb. The [preceding paired archive](https://github.com/TheTradoor/Sated/actions/runs/51140686503/artifacts/17582588866) supplies the comparison receipts and unchanged Rootbit ELF.
+Branch `perf/basis-point-power` follows the reviewed priority and division checkpoint [ade4d76 in PR 54](https://github.com/TheTradoor/Sated/pull/54/commits/ade4d7658290072bd0025da90763a308c9d5cd1c). The [PR 54 paired CI archive](https://github.com/TheTradoor/Sated/actions/runs/51147831965/artifacts/17586122296) matched the local input files, ELFs, per-case receipts and summaries byte for byte on both locked seeds.
 
 ## Changes
 
-The v2 divider returns the first quotient digit's remainder directly to the second digit. Let E be the positive excess of the estimated product above the partial dividend. One decrement leaves remainder d-E when E ≤ d. When E > d, the corrected remainder is d-1-((E-1) mod d). On the clamped large-remainder path the low word of the exact difference still gives the remainder. The last digit needs only the quotient. Both targets retain their original zero-divisor and quotient-width checks.
-
-Leader priority shares the item count across cost and reward. The four rates are exactly (count+d)*2400 + c*4290 - a*1680. The Lean lemmas `priority_weighted` and `priority_pages` cover the count identity, the checked subtraction, its word bound and the minimum page charge. A v2 assembly pass skips the assignment of an identical immediate at the equality boundary of a minimum or maximum. Register, width, constant and jump destination must match. The CI scorer requires all 10,000 priority cases to win on both locked seeds.
+The fee schedule computes its first two exponent bits from the exact first four powers of a basis-point rate. The remaining binary steps preserve each floor in the original square-and-multiply recurrence. The last odd digit only multiplies the factor. The short-price cases avoid an unnecessary conversion at zero and one period. An explicitly outlined v2 scalar helper now requests Clang loop unrolling for literal bounds from 2 through 16. All arithmetic and admission checks remain enabled. The general scaled-power entry is still covered by the arbitrary-base arithmetic replay. Lean's `basis_point_powers` covers the exact first four powers and `decimal_ratio` covers the limb products.
 
 ## Verification
 
-The final 10,648-byte v2 dispatcher has SHA-256 `1b3c700f113b5a746c21146e2b8527b7f1ce01291144e8a7911a57225f2d67f9`. It beats the 8,392-byte Rootbit ELF on 122,192/140,000 primary cases (0 ties, 17,808 losses, 118.911/270 mean/P95 CU versus 139.963/359). Independent results are 122,233/0/17,767 and 118.702/269 versus 139.831/359. Seed 411350035 scored 122,258/0/17,742. Priority now wins 10,000 times on each seed at 86/87 mean/P95 versus 87/88. The [final per-operation CSV](docs/priority-count-results.csv) includes default v3 on both locked seeds. Both final ELFs passed 2,008 account transactions each. The 9,888-byte default v3 ELF has SHA-256 `755dbfef42e020c955c90a57b74e958d05c9d6fa28046a1c8b9e6f7f957236f2`.
+Built both dispatchers with the commands in [docs/sbpf.md](docs/sbpf.md). The 14,304-byte v2 ELF has SHA-256 `38d5032661dacd529fbf0adf40da50153119404c8a1339e7f8815928bdc48284`. The 10,320-byte default v3 ELF has SHA-256 `747eff1d0e4b86456128a09f6a1802e35d74a3fae5fb0eb388d4031615815e7b`. The unchanged Rootbit v3.5 preview ELF is 8,392 bytes. Each seed has 10,000 accepted transactions per operation and six checked output words. Both decision lanes used the same locked LiteSVM 0.18.1 runner. Replayed Rootbit receipts matched the pinned reference.
 
-### Divider-only intermediate experiment
+| Seed | Sated mean / P95 CU | Rootbit mean / P95 CU | Sated wins / ties / losses |
+|---|---:|---:|---:|
+| 350035 | 115.686 / 253 | 139.963 / 359 | 124,979 / 0 / 15,021 |
+| 3763404382 | 115.568 / 253 | 139.831 / 359 | 124,977 / 0 / 15,023 |
+| 411350035 | 115.560 / 253 | 139.819 / 359 | 124,981 / 0 / 15,019 |
 
-The documented [build command](docs/sbpf.md) produced a 10,720-byte ELF, SHA-256 `f4c6ffe97ba51354fbce416525e9c41314d464e36a737f1e4c641c3b0ce7ba82`. Replaying both decision lanes on seeds 350035 and 3763404382 gave 112,192/0/27,808 and 112,233/0/27,767 wins/ties/losses. P95 was 270 and 269 CU versus Rootbit's 359. Every previous strict win was retained, and every previous tie became a win. The third seed 411350035 gave 112,258/0/27,742. The [per-operation measurements](docs/quotient-remainder-results.csv) use one complete dispatcher, 10,000 admitted cases per operation, six checked output words, and nearest-rank P95. Rootbit is 8,392 bytes.
+Fee schedule won every one of the 10,000 pairs on each seed. Its primary mean/P95 was 131.503/304 versus 154.227/358. Linear mode won all 3,256 primary pairs at 95.648/99 versus 112.299/115. The independent fee P95 was 303 versus 355. Joining by operation and case found zero previous winners lost on each seed. The [per-operation CSV](docs/basis-point-power-results.csv) also includes the slower default v3 results. Reproduce both locked v2 corpora with [the CI replay](tools/replay_sbpf_v2.sh). The strict gate now covers twelve operations including fee schedule.
 
-All three passed `tools/score_rootbit35.py` with the aggregate, ten strict operation, fixed and linear fee gates. `sated_accounts` passed 2,008 validation, rejection and rollback transactions. This intermediate divider change alone retained the PR 53 v3 digest. Lean 4.19, complete native tests and VM arithmetic are verified by current-head CI before merge. Run `python3 .github/check_handoff.py origin/main HEAD` after committing.
+Both ELFs passed `sated_accounts full.so edges.csv` (2,008 validation, rejection and rollback transactions per ELF). Both locked seeds passed `tools/score_rootbit35.py` with overall, fixed, linear and twelve strict operation gates. The two new Python regressions passed, including 184 comparisons with the generic scaled-power implementation. Lean 4.19 is unavailable locally. The full Lean axiom audit, wide VM suite and platform jobs must pass on the PR head. Run `python3 .github/check_handoff.py origin/main HEAD` after committing.
 
 ## Blockers
 
-The [first current-change audit](https://github.com/TheTradoor/Sated/actions/runs/51146804923/job/157956540059) rejected a dependency on Classical.choice in the priority cost proof. The replacement constructs the conjunction directly and proves its three arithmetic goals separately. The existing axiom allowlist still applies.
-
-The primary corpus still has 5,021 receipt, 2,787 exponential fee, and 10,000 vault losses. Fee P95 remains 508 versus 358 CU. The ELF exceeds Rootbit by 2,256 bytes. The [private site's](https://sated-language.bollish-eth.chatgpt.site) finance benchmark needs the new table and paired CI archive when an editor can publish it.
+All 10,000 vault cases and 5,021 primary receipt claims still lose. Receipt claim has a lower P95 at 151 versus 169 CU, but loses on mean at 126.940 versus 119.210. Vault uses 55 versus 50 CU. The selected v2 ELF exceeds Rootbit by 5,912 bytes. This account cannot edit the [private site](https://sated-language.bollish-eth.chatgpt.site). The finance benchmark page needs the fee results, size tradeoff, remaining losses and the paired CI artifact from this branch. No deployment was made.
 
 ## Next
 
-Trace the vault arithmetic and selector paths. Test a general dispatch or checked subtraction improvement, comparing every old and new strict result on both locked seeds. Preserve safety and independently verify acceptance, all six result words, rejection and rollback.
+Trace receipt claim with the checked-in build. Test a bounded pair of multiply/divides sharing a denominator below 2^42, then replay both full corpora. Retain all prior strict winners and compare the 5,021 primary claim losses individually. Keep the wider fallback and verify rejected inputs and rollback.
