@@ -272,7 +272,7 @@ def emit_sbpf(functions, entry, *, version=3, first_tag=None):
     return "\n".join(parts)
 
 
-def link_sbpf(source, root, work, *, symbol_map=False, version=3):
+def link_sbpf(source, root, work, *, symbol_map=False, version=3, split_tails=False):
     """Link the tracing ELF with section headers and the stripped deployment ELF."""
     llvm = root / "llvm"
     clang = llvm / "bin/clang"
@@ -284,6 +284,7 @@ def link_sbpf(source, root, work, *, symbol_map=False, version=3):
     (work / "program.ld").write_text(V2_LINKER_SCRIPT if version == 2 else LINKER_SCRIPT)
     commands = [
         [clang, "-target", target, f"-mcpu=v{version}", "-O2", "-ffreestanding", "-fno-builtin",
+         *(["-mllvm", "-enable-tail-merge=false"] if split_tails else []),
          "-fno-jump-tables", "-ffunction-sections", "-fdata-sections", "-c", "program.c", "-o", "program.o"],
         [llvm / "bin/ld.lld", "--no-undefined", "-z", "notext", "-shared", "-Bsymbolic", "--entry",
          "entrypoint", "-T", "program.ld", "--gc-sections", "--strip-all",

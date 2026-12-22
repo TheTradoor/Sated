@@ -50,15 +50,18 @@ def main():
     args = parser.parse_args()
     base = Path("examples/solana/finance.sated").read_text()
     assert base.count(OLD) == base.count(ALLOWED) == 1
-    for name, single_first, allowed, mode, fuse_vest in [
-        ("single-normal", True, THRESHOLD, "normal", False),
-        ("double-normal", False, THRESHOLD, "normal", False),
-        ("single-second", True, THRESHOLD, "second", False),
-        ("single-floor", True, FLOOR, "normal", False),
-        ("double-second", False, THRESHOLD, "second", False),
-        ("joint-second", True, THRESHOLD, "second", True),
-        ("joint-regional", True, THRESHOLD, "regional", True),
+    for name, single_first, mode, barrier, split_tails in [
+        ("threshold-ordered", None, "second", True, False),
+        ("single-ordered", True, "second", True, False),
+        ("double-ordered", False, "second", True, False),
+        ("single-tails", True, "second", True, True),
+        ("threshold-tails", None, "second", True, True),
+        ("region-tails", True, "regional", True, True),
+        ("source-tails", True, "normal", False, True),
+        ("pointer", True, "second", "pointer", False),
+        ("pointer-region", True, "regional", "pointer", False),
     ]:
+        allowed = THRESHOLD
         out = args.output / name
         out.mkdir(parents=True)
         with TemporaryDirectory() as tmp:
@@ -76,15 +79,27 @@ def main():
             text = base.replace("fn rent(", helper + "\nfn rent(")
             text = text.replace("    requires x.f == 1u64 || x.f == 2u64;\n", "")
             text = text.replace(OLD, RATE.replace("x.e*x.f", factor)).replace(ALLOWED, allowed)
-            if fuse_vest:
-                term = "(if x.b > 0u64 { min64(x.e,(x.f-x.a)/x.b) } else { x.e })"
-                text = text.replace("x.c + " + term + " * x.d",
-                                    "(x.c.u128 + " + term + ".u128 * x.d.u128).u64")
+            if single_first is None:
+                text = base.replace(OLD, RATE).replace(ALLOWED, allowed)
             source.write_text(text)
             functions = load_project(source)
             with patch("sated.sbpf.balanced_cases", lambda w, c, h: layout(mode, w, c, h)):
                 emitted = emit_sbpf(functions, functions["dispatch"], version=2, first_tag=9)
-        link_sbpf(emitted, args.platform, out, version=2)
+        if barrier == "pointer":
+            emitted = emitted.replace("  return sated_dispatch_rest(buf);",
+                                      '  __asm__("" : "+r"(buf));\n  return sated_dispatch_rest(buf);')
+        elif barrier:
+            # Separate tag comparisons across the requested hot arm. An empty
+            # read/write register constraint emits no instruction.
+            start = emitted.index("sated_dispatch_rest(uint64_t *buf) {")
+            end = emitted.index("\n}", start)
+            cold = emitted[start:end].replace("uint64_t *buf)", "uint64_t *buf, uint64_t tag)")
+            cold = cold.replace("buf[1300]", "tag")
+            emitted = emitted[:start] + cold + emitted[end:]
+            emitted = emitted.replace("  return sated_dispatch_rest(buf);",
+                                      '  uint64_t tag = buf[1300];\n  __asm__("" : "+r"(tag));\n'
+                                      '  return sated_dispatch_rest(buf, tag);')
+        link_sbpf(emitted, args.platform, out, version=2, split_tails=split_tails)
         elf = out / "program.so"
         subprocess.run([args.runners / "sated_accounts", elf, args.edges], check=True)
         for seed, ref in [(350035, args.baseline), (3763404382, args.baseline / "holdout")]:
