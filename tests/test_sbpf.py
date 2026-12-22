@@ -57,6 +57,26 @@ class MachineWords(unittest.TestCase):
         self.assertNotIn("sated_word_saturating_add(v_a, v_b)", ordinary)
         self.assertIn("sated_word_add_carry(v_a, v_b", ordinary)
 
+    def test_constant_terminal_tail_specializes_one_store(self):
+        from sated.sbpf_returns import constant_terminal_tails
+
+        assembly = ("entrypoint:\n\tmov64 r2, 1400000\n\tja .LBB0_2\n"
+                    ".LBB0_1:\n\tmov64 r2, 7\n.LBB0_2:\n"
+                    "\tstxdw [r4 + 104], r2\n\tstdw [r4 + 96], 1\n"
+                    "\tmov64 r0, 0\n\texit\n.Lfunc_end0:\n")
+        expected = ("entrypoint:\n\tstdw [r4 + 104], 1400000\n"
+                    "\tstdw [r4 + 96], 1\n\tmov64 r0, 0\n\texit\n"
+                    ".LBB0_1:\n\tmov64 r2, 7\n.LBB0_2:\n"
+                    "\tstxdw [r4 + 104], r2\n\tstdw [r4 + 96], 1\n"
+                    "\tmov64 r0, 0\n\texit\n.Lfunc_end0:\n")
+        self.assertEqual(constant_terminal_tails(assembly), expected)
+        self.assertEqual(constant_terminal_tails(assembly.replace(
+            "mov64 r0, 0", "add64 r0, 0")), assembly.replace(
+                "mov64 r0, 0", "add64 r0, 0"))
+        unterminated = assembly.replace("\texit\n.Lfunc_end0:",
+                                        ".Lfunc_end0:\nnext:\n\texit")
+        self.assertEqual(constant_terminal_tails(unterminated), unterminated)
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

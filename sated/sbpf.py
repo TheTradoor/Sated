@@ -10,7 +10,7 @@ from .native import Emitter
 from .native_values import c_symbol, ctype, declarations
 from .native_wide import WIDE_SCALARS
 from .sbpf_dispatch import balanced_cases, bounded_arms, fits_call_budget, small_arm
-from .sbpf_returns import direct_stack_offsets, local_returns
+from .sbpf_returns import constant_terminal_tails, direct_stack_offsets, local_returns
 from .sbpf_division import WIDE_DIVISION
 from .runtime import CALL_BUDGET
 from .syntax import MAX_INTEGER, SatedError
@@ -337,6 +337,7 @@ def link_sbpf(source, root, work, *, symbol_map=False, version=3, return_limit=0
         path = work / "program.s"
         assembly = local_returns(path.read_text(), return_limit)
         if version == 2:
+            assembly = constant_terminal_tails(assembly)
             assembly = direct_stack_offsets(assembly)
         path.write_text(assembly)
         compile_object = [*cpu, "-c", "program.s", "-o", "program.o"]
