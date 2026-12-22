@@ -22,6 +22,8 @@ The [checked-multiplier run](https://github.com/TheTradoor/Sated/actions/runs/50
 
 Register barriers recovered the requested comparison order at a code-size cost. Compare branch-weight hints, which express priority without introducing an opaque register value.
 
+The right-subtree run left 558 primary rent ties and zero rent losses. Test checking each account length immediately before its threshold multiplication, keeping multiplier validation and output rollback.
+
 ## Blockers
 
 Eight operations still have losses. Sated's 9,688-byte ELF exceeds Rootbit by 1,296 bytes. The [private site](https://sated-language.bollish-eth.chatgpt.site) returned HTTP 401 and this account has no editable Sated project. No deployment was made. Update the Solana build and benchmark pages with the `--first-tag 9` invocation, six sweeps, remaining losses, both seeds and sizes from the [measured artifact](https://github.com/TheTradoor/Sated/actions/runs/50955655110/artifacts/17505145375), preserving site access settings.

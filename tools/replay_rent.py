@@ -58,13 +58,13 @@ def main():
     args = parser.parse_args()
     base = Path("examples/solana/finance.sated").read_text()
     assert base.count(OLD) == base.count(ALLOWED) == 1
-    for name, mode, hot_percent, rent_percent in [
-        ("likely-second", "second", 90, 50), ("likely6", "pivot6", 90, 50),
-        ("likely7", "regional", 90, 50), ("likely-right", "right", 90, 50),
-        ("weighted6", "pivot6", 50, 75), ("weighted-right", "right", 50, 75),
+    for name, mode, fresh_first, reverse in [
+        ("staged-right", "right", False, False), ("staged-reverse", "right", False, True),
+        ("staged-fresh", "right", True, False), ("staged-normal", "normal", False, False),
+        ("staged6", "pivot6", False, False), ("staged6-fresh", "pivot6", True, True),
     ]:
         single_first = True
-        allowed = THRESHOLD
+        allowed = THRESHOLD if not reverse else THRESHOLD.replace("x.c <= x.a && x.a < old", "x.a < old && x.c <= x.a")
         out = args.output / name
         out.mkdir(parents=True)
         with TemporaryDirectory() as tmp:
@@ -84,18 +84,19 @@ def main():
             text = text.replace(OLD, RATE.replace("x.e*x.f", factor)).replace(ALLOWED, allowed)
             if single_first is None:
                 text = base.replace(OLD, RATE).replace(ALLOWED, allowed)
+            # Validate each size directly before using it and release it once
+            # the threshold is computed. No output is committed before success.
+            quote = "fn quote_size(n:u64, r:u64)->u64 requires n <= 10485760u64; { (128u64+n)*r }"
+            text = text.replace("fn rent(", quote + "\nfn rent(")
+            text = text.replace("x.b <= 10485760u64 && x.d <= 10485760u64 && x.e", "x.e")
+            before = "let old = (128u64+x.b)*rate;\n    let fresh = (128u64+x.d)*rate;"
+            pair = ["let old = quote_size(x.b,rate);", "let fresh = quote_size(x.d,rate);"]
+            assert before in text
+            text = text.replace(before, "\n    ".join(reversed(pair) if fresh_first else pair))
             source.write_text(text)
             functions = load_project(source)
             with patch("sated.sbpf.balanced_cases", lambda w, c, h: layout(mode, w, c, h)):
                 emitted = emit_sbpf(functions, functions["dispatch"], version=2, first_tag=9)
-        # Supply branch weights as compiler layout hints; the predicates,
-        # admitted inputs, and error paths stay identical.
-        for tag, percent in [(9, hot_percent), (11, rent_percent)]:
-            condition = f"if (buf[1300] == UINT64_C({tag}))"
-            weighted = f"if (__builtin_expect_with_probability(buf[1300] == UINT64_C({tag}), 1, {percent / 100}))"
-            if condition not in emitted:
-                raise ValueError(f"missing dispatch guard for {tag}")
-            emitted = emitted.replace(condition, weighted)
         link_sbpf(emitted, args.platform, out, version=2)
         elf = out / "program.so"
         subprocess.run([args.runners / "sated_accounts", elf, args.edges], check=True)
