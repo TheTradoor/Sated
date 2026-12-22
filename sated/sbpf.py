@@ -10,7 +10,7 @@ from .native import Emitter
 from .native_values import c_symbol, ctype, declarations
 from .native_wide import WIDE_SCALARS
 from .sbpf_dispatch import balanced_cases, bounded_arms, fits_call_budget, small_arm
-from .sbpf_returns import local_returns
+from .sbpf_returns import direct_stack_offsets, local_returns
 from .sbpf_division import WIDE_DIVISION
 from .runtime import CALL_BUDGET
 from .syntax import MAX_INTEGER, SatedError
@@ -81,6 +81,34 @@ def word_muldiv_operands(node):
     return a.children[0], b.children[0], bias, divisor.children[0], strict
 
 
+def word_saturating_operands(node):
+    """Match if a > UINT64_MAX-b then UINT64_MAX else a+b for word names."""
+    if node.kind != "if" or node.ty != "u64":
+        return None
+    condition, saturated, addition = node.children
+    if condition.kind != "binary" or condition.at.text != ">":
+        return None
+    value, available = condition.children
+    if value.kind != "name" or value.ty != "u64":
+        return None
+    if available.kind != "binary" or available.at.text != "-":
+        return None
+    maximum, increment = available.children
+    if (maximum.kind != "literal" or int(maximum.at.text.partition("u")[0]) != MAX_INTEGER["u64"]
+            or increment.kind != "name" or increment.ty != "u64"):
+        return None
+    if (saturated.kind != "literal"
+            or int(saturated.at.text.partition("u")[0]) != MAX_INTEGER["u64"]):
+        return None
+    if addition.kind != "binary" or addition.at.text != "+":
+        return None
+    left, right = addition.children
+    if (left.kind, left.at.text, right.kind, right.at.text) != (
+            "name", value.at.text, "name", increment.at.text):
+        return None
+    return value, increment
+
+
 class SbpfEmitter(Emitter):
     def expr(self, node):
         if node.kind == "binary" and node.ty == "u64" and node.at.text == "*":
@@ -108,6 +136,10 @@ class SbpfEmitter(Emitter):
 
 class SbpfV2Emitter(SbpfEmitter):
     def expr(self, node):
+        saturated = word_saturating_operands(node)
+        if saturated is not None:
+            left, right = (self.expr(child) for child in saturated)
+            return self.temp(f"sated_word_saturating_add({left}, {right})", "u64")
         if node.kind == "binary" and node.ty == "u64" and node.at.text == "+":
             left, right = (self.expr(child) for child in node.children)
             result = self.temp(ty="u64")
@@ -303,7 +335,10 @@ def link_sbpf(source, root, work, *, symbol_map=False, version=3, return_limit=0
         if subprocess.run(compile_asm, cwd=work).returncode:
             raise SatedError("sBPF assembly generation failed")
         path = work / "program.s"
-        path.write_text(local_returns(path.read_text(), return_limit))
+        assembly = local_returns(path.read_text(), return_limit)
+        if version == 2:
+            assembly = direct_stack_offsets(assembly)
+        path.write_text(assembly)
         compile_object = [*cpu, "-c", "program.s", "-o", "program.o"]
     commands = [
         compile_object,

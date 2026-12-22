@@ -23,6 +23,40 @@ class MachineWords(unittest.TestCase):
             other = assembly.replace("stdw [r1 + 8], 0", line)
             self.assertEqual(local_returns(other, 8), other)
 
+    def test_direct_stack_offsets_preserve_entry_addresses(self):
+        from sated.sbpf_returns import direct_stack_offsets
+
+        assembly = ("entrypoint:\n# %bb.0:\n\tadd64 r10, -64\n"
+                    "\tstxdw [r10 + 16], r1\n\tldxdw r2, [r10 + 56]\n"
+                    "\tmov64 r1, r10\n\tadd64 r1, 52\n"
+                    ".Lfunc_end0:\nhelper:\n\tadd64 r10, -32\n"
+                    "\tstxdw [r10 + 8], r1\n.Lfunc_end1:\n")
+        expected = ("entrypoint:\n# %bb.0:\n\tstxdw [r10 - 48], r1\n"
+                    "\tldxdw r2, [r10 - 8]\n\tmov64 r1, r10\n\tadd64 r1, -12\n"
+                    ".Lfunc_end0:\nhelper:\n"
+                    "\tadd64 r10, -32\n\tstxdw [r10 + 8], r1\n.Lfunc_end1:\n")
+        self.assertEqual(direct_stack_offsets(assembly), expected)
+        self.assertEqual(direct_stack_offsets(assembly.replace(
+            "stxdw [r10 + 16], r1", "mov64 r1, r10")),
+            assembly.replace("stxdw [r10 + 16], r1", "mov64 r1, r10"))
+
+    def test_v2_saturating_sum_pattern(self):
+        from sated.checker import load
+        from sated.sbpf import emit_sbpf
+
+        maximum = (1 << 64) - 1
+        functions = load(f"""
+            fn total(a:u64,b:u64)->u64 {{
+                if a > {maximum}u64-b {{ {maximum}u64 }} else {{ a+b }}
+            }}
+            fn ordinary(a:u64,b:u64)->u64 {{ a+b }}
+        """)
+        optimized = emit_sbpf(functions, functions["total"], version=2)
+        ordinary = emit_sbpf(functions, functions["ordinary"], version=2)
+        self.assertIn("sated_word_saturating_add(v_a, v_b)", optimized)
+        self.assertNotIn("sated_word_saturating_add(v_a, v_b)", ordinary)
+        self.assertIn("sated_word_add_carry(v_a, v_b", ordinary)
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

@@ -146,10 +146,10 @@ fn budget_output(x:Input,units:u64,tip:u64)->Output {
     Output(1u64,units,min64(x.c,67108864u64),tip,total,0u64)
 }
 fn compute_budget(x:Input)->Output
-    requires x.a <= 1u64 && x.b <= 4294967295u64 && x.c <= 4294967295u64;
+    requires x.b <= 4294967295u64 && x.c <= 4294967295u64;
     requires x.d >= 32768u64 && x.d <= 262144u64 && x.d%1024u64 == 0u64;
     requires x.f >= 1u64 && x.f <= 65535u64;
-    requires x.a != 0u64 || x.c > 0u64;
+    requires x.a == 1u64 || (x.a == 0u64 && x.c > 0u64);
 {
     let units = min64(x.b,1400000u64);
     if x.a == 1u64 { budget_output(x,units,x.e) } else {
