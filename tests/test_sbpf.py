@@ -410,6 +410,7 @@ class MachineWords(unittest.TestCase):
         self.assertIn("expected a decimal u128", self.cli("check", self.file, code=2))
 
     def test_muldiv_lowering_requires_word_bounds(self):
+        from sated.sbpf_division import WIDE_DIVISION
         from sated.checker import load
         from sated.sbpf import emit_sbpf
 
@@ -422,7 +423,7 @@ class MachineWords(unittest.TestCase):
         """)
         for name, fn in functions.items():
             with self.subTest(entry=name):
-                source = emit_sbpf(functions, fn)
+                source = emit_sbpf(functions, fn).split(WIDE_DIVISION, 1)[1]
                 self.assertEqual("= sated_muldiv_word(" in source, name == "biased")
 
     def test_v2_division_prepares_the_low_divisor_digit_once(self):

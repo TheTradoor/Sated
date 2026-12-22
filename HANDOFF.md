@@ -24,6 +24,8 @@ Both dispatchers passed `sated_accounts full.so edges.csv` (2,008 transactions e
 
 ## Blockers
 
+The [first CI run](https://github.com/TheTradoor/Sated/actions/runs/51153078230) identified a missing unfolding step in the small-share proof and a code-generation test that also searched the shared C runtime. The proof now unfolds the local quotient. The regression checks the emitted function code after the runtime definition.
+
 Vault coverage still costs 55 CU versus 50 on every matched input. It is the only remaining v2 P95 loss. The v2 ELF is 6,512 bytes larger than Rootbit. The default v3 ELF has additional CU losses documented in the CSV. This account has no editor access to the [private site](https://sated-language.bollish-eth.chatgpt.site). Its finance benchmark page needs this branch's paired CI evidence, the new receipt numbers, the size comparison and the remaining vault deficit. No deployment was made.
 
 ## Next

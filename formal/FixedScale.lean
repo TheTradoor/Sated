@@ -866,7 +866,10 @@ theorem small_share_correction (a b d : Nat) (hd : 0 < d)
   refine ⟨lower, by unfold word; omega, ?_⟩
   let q := b*(a*2^24/d)/2^24
   change q+(a*b-q*d)/d = a*b/d
-  have total : a*b = d*q + (a*b-q*d) := by rw [Nat.mul_comm d q]; omega
+  have total : a*b = d*q + (a*b-q*d) := by
+    rw [Nat.mul_comm d q]
+    dsimp only [q]
+    omega
   conv => rhs; rw [total]
   rw [Nat.mul_add_div hd]
 
