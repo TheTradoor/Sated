@@ -100,7 +100,13 @@ static inline uint64_t sated_word_remainder(uint64_t a, uint64_t d) {
 static inline uint64_t sated_quotient_digit(uint64_t top, uint64_t next, uint64_t d, uint64_t dh) {
     uint64_t q = top / dh;
     uint64_t r;
-    if (__builtin_expect(q > UINT32_MAX, 0)) {
+    uint64_t digit_max = UINT32_MAX;
+#if SATED_SBPF_V2
+    // MOV32 immediate zero-extends. Materialize 2^32-1 in one instruction
+    // at each test; hoisting the constant increases register pressure.
+    __asm__ volatile ("mov32 %0, -1" : "=r"(digit_max));
+#endif
+    if (__builtin_expect(q > digit_max, 0)) {
         // top < d implies top's upper digit equals dh here. After clamping,
         // top - q*dh is low(top) + dh. If r >= base, even q*low(d) < r*base.
         q = UINT32_MAX;
