@@ -575,4 +575,16 @@ theorem guarded_wrap_add (a b : Nat) (ha : a < word) (hb : b < word) :
     rw [if_pos guard, Nat.mod_eq_sub_mod carry, Nat.mod_eq_of_lt small]
     omega
 
+/-- Both groupings of a rent threshold fit in a word on the admitted domain. -/
+theorem rent_threshold (size rate multiplier : Nat)
+    (hs : size ≤ 10485760) (hr : rate ≤ 4294967295) (hm : multiplier ≤ 2) :
+    rate * multiplier < word ∧ (128 + size) * rate < word ∧
+    (128 + size) * (rate * multiplier) < word ∧
+    (128 + size) * rate * multiplier = (128 + size) * (rate * multiplier) := by
+  have len : 128 + size ≤ 10485888 := by omega
+  have eff := Nat.mul_le_mul hr hm
+  exact ⟨Nat.lt_of_le_of_lt eff (by decide),
+    Nat.lt_of_le_of_lt (Nat.mul_le_mul len hr) (by decide),
+    Nat.lt_of_le_of_lt (Nat.mul_le_mul len eff) (by decide), Nat.mul_assoc _ _ _⟩
+
 end Sated.FixedScale

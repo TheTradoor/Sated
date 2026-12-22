@@ -19,6 +19,21 @@ def cases(candidate, oracle):
             if balance < top:
                 w[term] += 1
                 yield tuple(w)
+    # Rent uses two lengths, one rate and a multiplier of one or two. Compare
+    # both sides of the exemption boundary and reject each invalid field.
+    max_len, max_rate = 10_485_760, (1 << 32) - 1
+    for factor in (1, 2):
+        for old_len, new_len in [(0, 0), (max_len, max_len), (0, max_len), (max_len, 0)]:
+            for rate in (0, max_rate):
+                old = (128 + old_len) * rate * factor
+                fresh = (128 + new_len) * rate * factor
+                for old_balance, new_balance in [(old, fresh), (max(0, old - 1), max(0, fresh - 1)),
+                                                 (top, 0), (0, top)]:
+                    yield (11, old_balance, old_len, new_balance, new_len, rate, factor, 0, 0, 0)
+    for index, value in [(2, max_len + 1), (4, max_len + 1), (5, max_rate + 1), (6, 0), (6, 3), (6, top)]:
+        row = [11, 0, max_len, 0, max_len, max_rate, 2, 0, 0, 0]
+        row[index] = value
+        yield tuple(row)
     # Opcode 5: exercise narrowing on each side before min, even when the
     # other side would limit the quote. A zero reserve skips only that side.
     for a, b, ra, rb, supply, minimum in (
