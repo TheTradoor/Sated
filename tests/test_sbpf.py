@@ -11,6 +11,17 @@ U128 = (1 << 128) - 1
 
 
 class MachineWords(unittest.TestCase):
+    def test_basis_point_power_matches_rounded_square_steps(self):
+        from sated.checker import load
+        from sated.runtime import Machine
+
+        functions = load((ROOT / "examples/solana/finance.sated").read_text())
+        for rate in (0, 1, 17, 5000, 9401, 9996, 9999, 10000):
+            for k in (*range(18), 255, 256, 21887, 65534, 65535):
+                with self.subTest(rate=rate, exponent=k):
+                    reference = Machine(functions).invoke(functions["scaled_power"], (rate * 10**14, k))
+                    self.assertEqual(Machine(functions).invoke(functions["basis_point_power"], (rate, k)), reference)
+
     def test_clamps_skip_only_assignment_of_the_compared_bound(self):
         from sated.sbpf_returns import inclusive_clamps
 
@@ -42,6 +53,22 @@ class MachineWords(unittest.TestCase):
                 emit_sbpf(functions, entry, version=2, outline_scalar=target)
         with self.assertRaises(SatedError):
             emit_sbpf(functions, entry, outline_scalar="helper")
+
+    def test_only_short_outlined_v2_folds_request_unrolling(self):
+        from sated.checker import load
+        from sated.sbpf import emit_sbpf
+
+        for count in (1, 2, 16, 17):
+            functions = load(f"""
+                fn repeat(x:u64)->u64 {{ fold i in {count} from acc=x {{ acc/2u64 }} }}
+                fn entry(x:u64)->u64 {{ repeat(x) }}
+            """)
+            entry = functions["entry"]
+            pragma = "#pragma clang loop unroll_count(2)"
+            self.assertEqual(pragma in emit_sbpf(functions, entry, version=2, outline_scalar="repeat"),
+                             2 <= count <= 16)
+            self.assertNotIn(pragma, emit_sbpf(functions, entry, version=2))
+            self.assertNotIn(pragma, emit_sbpf(functions, entry, version=3))
 
     def test_guarded_ratio_requires_identical_checked_operands(self):
         from sated.checker import load

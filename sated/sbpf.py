@@ -212,9 +212,15 @@ def guarded_word_ratio(node):
 
 
 class SbpfV2Emitter(SbpfEmitter):
-    def __init__(self, types, returns="u8", *, metered=True, word_flags=()):
+    def __init__(self, types, returns="u8", *, metered=True, word_flags=(), outlined=False):
         super().__init__(types, returns, metered=metered)
         self.word_flags = frozenset(word_flags)
+        self.outlined = outlined
+
+    def begin_fold(self, count, index, bound):
+        if self.outlined and count.kind == "literal" and 2 <= int(count.at.text.partition("u")[0]) <= 16:
+            self.write("#pragma clang loop unroll_count(2)")
+        super().begin_fold(count, index, bound)
 
     def expr(self, node):
         if node.kind == "call" and node.at.text in self.word_flags:
@@ -386,8 +392,9 @@ static __attribute__((always_inline)) inline uint64_t sated_reject(void) {
             continue
         attribute = ("__attribute__((noinline))" if fn.name.text == outline_scalar
                      else "__attribute__((always_inline)) inline")
+        options = dict(emitter_options, outlined=fn.name.text == outline_scalar) if version == 2 else emitter_options
         parts.append(f"static {attribute} "
-                     + emitter(types, fn.returns, metered=metered, **emitter_options).function(fn))
+                     + emitter(types, fn.returns, metered=metered, **options).function(fn))
 
     # Solana's aligned loader ABI reserves 10,240 growth bytes after account data.
     # The validated lengths below make all following offsets independent of instruction contents.
@@ -482,7 +489,7 @@ static __attribute__((always_inline)) inline uint64_t sated_reject(void) {
             key = id(arm)
             if key not in names:
                 names[key] = f"sated_arm_{tag}"
-                inline = arm is arms[hot] or small_arm(functions[arm.at.text], limit=160 if version == 2 else 80)
+                inline = arm is arms[hot] or small_arm(functions[arm.at.text], limit=160 if version == 2 else 90)
                 emit_path(names[key], arm, "always_inline" if inline else "noinline,minsize", admitted=True)
             if tag != hot:
                 cold.append((tag, names[key]))

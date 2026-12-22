@@ -76,6 +76,9 @@ class Emitter:
     def fail(self, condition, at, message, status=1):
         self.write(f'if ({condition}) {{ sated_error(ctx, {status}, {c_string(at.file or "source")}, {at.line}, {at.column}, "{message}"); return {self.zero}; }}')
 
+    def begin_fold(self, count, index, bound):
+        self.write(f"for ({ctype(count.ty)} {index} = 0; {index} < {bound}; ++{index}) {{")
+
     def fold_step(self, step, index, accumulator, bound, count_type, at):
         # Once an index-independent guard selects the unchanged accumulator,
         # the remaining iterations can be charged together.
@@ -131,7 +134,7 @@ class Emitter:
             bound = self.expr(count)
             result = self.temp(self.expr(initial), node.ty)
             i = f"v_{index.text}"
-            self.write(f"for ({ctype(count.ty)} {i} = 0; {i} < {bound}; ++{i}) {{")
+            self.begin_fold(count, i, bound)
             self.indent += 1
             if self.metered:
                 self.fail("ctx->remaining == 0", node.at, "execution budget exhausted at fold", 3)

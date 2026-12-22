@@ -826,4 +826,19 @@ theorem priority_pages (h : Nat) :
   · have : h = 0 := by omega
     simp [this]
 
+/-- A product whose scales cancel exactly loses no fractional units. -/
+private theorem exact_scales (u v a b c : Nat) (h : a*b = c*1000000000000000000) :
+    ((u*a)*(v*b))/1000000000000000000 = u*v*c := by
+  rw [show (u*a)*(v*b) = (u*v)*(a*b) by ac_rfl, h, ← Nat.mul_assoc]
+  exact Nat.mul_div_cancel _ (by decide)
+
+/-- The two low exponent bits use exact basis-point powers before binary squaring resumes. -/
+theorem basis_point_powers (r : Nat) :
+    ((r*10^14)*(r*10^14))/10^18 = r*r*10^10 ∧
+    ((r*r*10^10)*(r*10^14))/10^18 = r*r*r*10^6 ∧
+    ((r*r*10^10)*(r*r*10^10))/10^18 = (r*r)*(r*r)*100 := by
+  exact ⟨exact_scales r r _ _ _ (by decide),
+         exact_scales (r*r) r _ _ _ (by decide),
+         exact_scales (r*r) (r*r) _ _ _ (by decide)⟩
+
 end Sated.FixedScale
