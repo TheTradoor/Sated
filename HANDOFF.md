@@ -2,20 +2,20 @@
 
 ## Checkpoint
 
-Branch `perf/coalesce-dispatch-ranges` starts at [843e0d4](https://github.com/TheTradoor/Sated/commit/843e0d4f19802f67b127eca0a853757ff2fbf878). Production results remain in the [paired v2 benchmark](docs/sbpf-v2-rootbit35.md).
+[PR #32](https://github.com/TheTradoor/Sated/pull/32), branch `perf/specialize-selector`, starts at [5548fd4](https://github.com/TheTradoor/Sated/commit/5548fd4f19802f67b127eca0a853757ff2fbf878). The closest six-sweep implementation is at [c68ad58](https://github.com/TheTradoor/Sated/commit/c68ad58531c1d8ba268768197a1fb94cf63f6be5), layout `vesting-lower-high`.
 
 ## Changes
 
-Added a standalone experiment comparing three compiler dispatch layouts. The [report](docs/dispatch-layouts.md) and [per-operation evidence](docs/dispatch-layout-results.csv) cover both joint seeds. No candidate met the vesting and no-regression criteria. Production code and proofs are unchanged.
+Tested constant selector arguments, first-branch ordering, a native high-word checked multiply and arm inlining. The research commits contain the executable experiments. The final tree retains production compiler behavior. The [report](docs/selector-specialization.md) includes the three revisions, their raw artifacts and the reproduction command. The [comparison CSV](docs/selector-results.csv) covers all operations and both seeds.
 
 ## Verification
 
-Ran `python tools/profile_dispatch_ranges.py` with verified Anza v1.57, the pinned decisions runner and `python tools/score_rootbit35.py` on six candidate/seed combinations. Rootbit logs matched the published baseline on both seeds. Upper midpoint yielded 315 additional primary wins but raised mean CU from 132.00202 to 134.33047 and P95 from 311 to 314. Grouped and individual upper builds matched byte-for-byte. Lower midpoint lost 3,276 existing input-fee swap wins. All candidates lost every vesting pair. Each passed 1,886 transactions with sated_accounts and the oracle edge corpus. Six Python sBPF tests passed with Lean 4.19.0. An initial CI release check exposed a missing benchmark CSV in the source kit. Added documentation CSVs to its manifest and verified the guide links from an extracted kit. Full cross-target tests run in CI.
+The Solana CI jobs ran `tools/replay_selector.py` for 11 candidates, two seeds and 140,000 oracle-checked transactions per lane per seed. Each candidate passed 1,886 separate edge/account transactions. The local audit verified all three ZIP digests, matched locally built ELFs and independently reproduced all 330 rows from raw case observations. The closest candidate won all 20,000 vesting pairs, kept every old win and matched both production P95s. Primary mean rose by 0.21336 CU and holdout mean rose by 0.20601 CU. Its 9,760-byte ELF exceeds Rootbit by 1,368 bytes. Production still ships five sweeps. Run the release and handoff checks on the final head. No private website deployment was run.
 
 ## Blockers
 
-Nine operations still have losses. Sated's ELF exceeds Rootbit's by 1,384 bytes. The [private website](https://sated-language.bollish-eth.chatgpt.site) returned HTTP 401 and this account has no editable project. No deployment was made. The site editor should add the v2 build option to the Solana setup page and publish the paired comparison, including all losses and both ELF sizes, on the Solana benchmark page using the [named artifact](https://github.com/TheTradoor/Sated/actions/runs/50925535079/artifacts/17492271840). Preserve owner-only access.
+Nine operations still have losses. Sated's ELF exceeds Rootbit's by 1,384 bytes. The [private website](https://sated-language.bollish-eth.chatgpt.site) returned HTTP 401 and this account has no editable Sated project. No deployment was made. The site editor should add the v2 build option to the Solana setup page and publish the paired comparison, including all losses and both ELF sizes, on the Solana benchmark page using the [named artifact](https://github.com/TheTradoor/Sated/actions/runs/50925535079/artifacts/17492271840). Preserve owner-only access.
 
 ## Next
 
-Specialize the known selector field inside each singleton tag arm before lowering calls to freestanding C. Retain the original account and out-of-range tag checks. Rebuild the complete dispatcher and run the published primary and independent replay. Gate on a sixth strict sweep, retention of every prior winning pair, no higher overall mean or P95, and passing rollback and checked-arithmetic tests. Report ELF bytes.
+Start from the measured vesting-lower-high build. Test an equivalent lowering for the explicitly wrapping word addition in leader priority and compute budget, using a widened sum modulo 2^64. Check exact-wrap, zero and maximum operands against the existing checked implementation. Require all six sweeps, every prior strict win, and mean and P95 no higher than production on both seeds. The primary aggregate needs a further 29,870 CU across 140,000 inputs. Report all outcomes, ELF bytes and the full rejection suite.
