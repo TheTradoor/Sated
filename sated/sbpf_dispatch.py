@@ -89,7 +89,7 @@ def bounded_arms(entry, word_at):
     return word, hot, arms
 
 
-def balanced_cases(word, cases, hot, low=0, high=(1 << 64) - 1):
+def balanced_cases(word, cases, hot, low=0, high=(1 << 64) - 1, leaf_tag=None):
     """Emit equality guards only where a preceding comparison leaves a second possible tag."""
     if len(cases) == 1:
         tag, name = cases[0]
@@ -98,8 +98,14 @@ def balanced_cases(word, cases, hot, low=0, high=(1 << 64) - 1):
         only = low == high == tag or (high == low + 1 and {low, high} == {tag, hot})
         guard = "" if only else f"if ({word} != UINT64_C({tag})) return 1; "
         return f"{guard}return {name}(buf);"
+    if leaf_tag is not None and len(cases) <= 4:
+        for index, (tag, name) in enumerate(cases):
+            if tag == leaf_tag:
+                rest = cases[:index] + cases[index + 1:]
+                return (f"if ({word} == UINT64_C({tag})) return {name}(buf); "
+                        + balanced_cases(word, rest, hot, low, high))
     middle = len(cases) // 2
     pivot = cases[middle - 1][0]
-    left = balanced_cases(word, cases[:middle], hot, low, pivot)
-    right = balanced_cases(word, cases[middle:], hot, pivot + 1, high)
+    left = balanced_cases(word, cases[:middle], hot, low, pivot, leaf_tag)
+    right = balanced_cases(word, cases[middle:], hot, pivot + 1, high, leaf_tag)
     return f"if ({word} <= UINT64_C({pivot})) {{ {left} }} else {{ {right} }}"

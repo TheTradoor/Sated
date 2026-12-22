@@ -10,6 +10,7 @@ from .native import Emitter
 from .native_values import c_symbol, ctype, declarations
 from .native_wide import WIDE_SCALARS
 from .sbpf_dispatch import balanced_cases, bounded_arms, fits_call_budget, small_arm
+from .sbpf_returns import local_returns
 from .sbpf_division import WIDE_DIVISION
 from .runtime import CALL_BUDGET
 from .syntax import MAX_INTEGER, SatedError
@@ -127,7 +128,7 @@ def abi_fields(functions, ty, at):
     raise SatedError("sBPF ABI expects u64, u128 or flat records of these integers", at)
 
 
-def emit_sbpf(functions, entry, *, version=3, first_tag=None):
+def emit_sbpf(functions, entry, *, version=3, first_tag=None, leaf_tag=None):
     inputs = [abi_fields(functions, ty, token) for token, ty in entry.params]
     outputs = abi_fields(functions, entry.returns, entry.name)
     reachable = {}
@@ -233,6 +234,8 @@ def emit_sbpf(functions, entry, *, version=3, first_tag=None):
     plan = bounded_arms(entry, word_at)
     if first_tag is not None and (plan is None or first_tag not in plan[2]):
         raise SatedError("--first-tag requires a tag in the bounded dispatch range", entry.name)
+    if leaf_tag is not None and (plan is None or leaf_tag not in plan[2]):
+        raise SatedError("--leaf-tag requires a non-leading tag in the bounded dispatch range", entry.name)
     # A Solana loader serializes flags as 0/1. A packed test of duplicate
     # marker and writable byte costs less in a large bounded dispatcher.
     metadata = ("(buf[1] & UINT64_C(0x00ff00ff)) != UINT64_C(0x000100ff)" if plan else
@@ -246,6 +249,8 @@ def emit_sbpf(functions, entry, *, version=3, first_tag=None):
         word, hot, arms = plan
         if first_tag is not None:
             hot = first_tag
+        if leaf_tag == hot:
+            raise SatedError("--leaf-tag must differ from the leading dispatch tag", entry.name)
         names = {}
         cold = []
         for tag, arm in arms.items():
@@ -257,7 +262,7 @@ def emit_sbpf(functions, entry, *, version=3, first_tag=None):
             if tag != hot:
                 cold.append((tag, names[key]))
         parts.append("static __attribute__((always_inline)) inline uint64_t sated_dispatch_rest(uint64_t *buf) {\n  "
-                     + balanced_cases(word, cold, hot) + "\n}")
+                     + balanced_cases(word, cold, hot, leaf_tag=leaf_tag) + "\n}")
         lines.append(f"  if ({word} == UINT64_C({hot})) return {names[id(arms[hot])]}(buf);")
         lines.append("  return sated_dispatch_rest(buf);")
     elif condition:
@@ -272,7 +277,7 @@ def emit_sbpf(functions, entry, *, version=3, first_tag=None):
     return "\n".join(parts)
 
 
-def link_sbpf(source, root, work, *, symbol_map=False, version=3):
+def link_sbpf(source, root, work, *, symbol_map=False, version=3, return_limit=0):
     """Link the tracing ELF with section headers and the stripped deployment ELF."""
     llvm = root / "llvm"
     clang = llvm / "bin/clang"
@@ -282,9 +287,19 @@ def link_sbpf(source, root, work, *, symbol_map=False, version=3):
         raise SatedError("sBPF build needs Anza platform-tools v1.57 via --platform-tools or SATED_PLATFORM_TOOLS")
     (work / "program.c").write_text(source)
     (work / "program.ld").write_text(V2_LINKER_SCRIPT if version == 2 else LINKER_SCRIPT)
+    cpu = [clang, "-target", target, f"-mcpu=v{version}"]
+    compile_flags = [*cpu, "-O2", "-ffreestanding", "-fno-builtin", "-fno-jump-tables",
+                     "-ffunction-sections", "-fdata-sections"]
+    compile_object = [*compile_flags, "-c", "program.c", "-o", "program.o"]
+    if return_limit:
+        compile_asm = [*compile_flags, "-S", "program.c", "-o", "program.s"]
+        if subprocess.run(compile_asm, cwd=work).returncode:
+            raise SatedError("sBPF assembly generation failed")
+        path = work / "program.s"
+        path.write_text(local_returns(path.read_text(), return_limit))
+        compile_object = [*cpu, "-c", "program.s", "-o", "program.o"]
     commands = [
-        [clang, "-target", target, f"-mcpu=v{version}", "-O2", "-ffreestanding", "-fno-builtin",
-         "-fno-jump-tables", "-ffunction-sections", "-fdata-sections", "-c", "program.c", "-o", "program.o"],
+        compile_object,
         [llvm / "bin/ld.lld", "--no-undefined", "-z", "notext", "-shared", "-Bsymbolic", "--entry",
          "entrypoint", "-T", "program.ld", "--gc-sections", "--strip-all",
          *(["-Map=link.map"] if symbol_map else []), "-L", llvm / "lib" / target,
@@ -301,13 +316,13 @@ def link_sbpf(source, root, work, *, symbol_map=False, version=3):
         shutil.copyfile(work / "full.so", work / "program.so")
 
 
-def build_sbpf(functions, entry, output, platform, *, version=3, first_tag=None):
+def build_sbpf(functions, entry, output, platform, *, version=3, first_tag=None, leaf_tag=None, return_limit=0):
     if any(output.resolve() == source or (output.exists() and output.samefile(source))
            for source in functions.sources):
         raise SatedError("choose an output different from the source file")
-    source = emit_sbpf(functions, entry, version=version, first_tag=first_tag)
+    source = emit_sbpf(functions, entry, version=version, first_tag=first_tag, leaf_tag=leaf_tag)
     root = Path(platform or os.environ.get("SATED_PLATFORM_TOOLS", "")).resolve()
     with tempfile.TemporaryDirectory(prefix=".sated-sbpf-", dir=output.parent) as tmp:
         work = Path(tmp).resolve()
-        link_sbpf(source, root, work, version=version)
+        link_sbpf(source, root, work, version=version, return_limit=return_limit)
         os.replace(work / "program.so", output)

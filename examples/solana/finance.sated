@@ -126,13 +126,14 @@ fn vesting(x:Input)->Output {
 fn vault_coverage(x:Input)->Output {
     Output(1u64,x.a-x.b-x.c-x.d,x.e-x.f-x.g-x.h,0u64,0u64,0u64)
 }
+fn double_rent_rate(rate:u64, multiplier:u64)->u64 requires multiplier == 2u64; { rate+rate }
 fn rent(x:Input)->Output
     requires x.b <= 10485760u64 && x.d <= 10485760u64 && x.e <= 4294967295u64;
-    requires x.f == 1u64 || x.f == 2u64;
 {
-    let old = (128u64+x.b)*x.e*x.f;
-    let fresh = (128u64+x.d)*x.e*x.f;
-    let allowed = x.c == 0u64 || x.c >= fresh || (x.b == x.d && x.c <= x.a && x.a < old);
+    let rate = if x.f == 1u64 { x.e } else { double_rent_rate(x.e,x.f) };
+    let old = (128u64+x.b)*rate;
+    let fresh = (128u64+x.d)*rate;
+    let allowed = x.c >= fresh || x.c == 0u64 || (old == fresh && x.c <= x.a && x.a < old);
     Output(1u64,old,fresh,flag(allowed),0u64,0u64)
 }
 // The reference specifies word wrapping before division and before the 40-bit cap.
