@@ -97,7 +97,12 @@ static inline uint64_t sated_word_remainder(uint64_t a, uint64_t d) {
 
 // Append one base-2^32 digit to top, where top < d and d >= base.
 // Using the divisor's upper digit alone overestimates the quotient.
-static inline uint64_t sated_quotient_digit(uint64_t top, uint64_t next, uint64_t d, uint64_t dh) {
+static inline uint64_t sated_quotient_digit(
+        uint64_t top, uint64_t next, uint64_t d, uint64_t dh
+#if SATED_SBPF_V2
+        , uint64_t dl
+#endif
+        ) {
     uint64_t q = top / dh;
     uint64_t r;
     uint64_t digit_max = UINT32_MAX;
@@ -115,7 +120,12 @@ static inline uint64_t sated_quotient_digit(uint64_t top, uint64_t next, uint64_
     } else {
         r = sated_word_remainder(top, dh);
     }
-    uint64_t trial = q * (uint32_t)d;
+    uint64_t trial = q *
+#if SATED_SBPF_V2
+        dl;
+#else
+        (uint32_t)d;
+#endif
     uint64_t available = (r << 32) | next;
     // Both products fit because q was clamped. Their positive difference
     // is the excess of q*d over the dividend. Subtract ceil(excess / d).
@@ -128,18 +138,24 @@ static inline uint64_t sated_quotient_digit(uint64_t top, uint64_t next, uint64_
 }
 
 // Divide (hi:lo) by d, with 0 < d and hi < d. The quotient fits one word.
-#if SATED_SHARED_RATIOS && !SATED_SBPF_V2
+#if SATED_SBPF_V2
+static __attribute__((noinline))
+uint64_t sated_div_pair_prepared(
+        uint64_t lo, uint64_t hi, uint64_t d, uint64_t dl) {
+#else
+#if SATED_SHARED_RATIOS
 static __attribute__((always_inline)) inline
 #else
 static __attribute__((noinline))
 #endif
 uint64_t sated_div_pair(uint64_t lo, uint64_t hi, uint64_t d) {
+#endif
     const uint64_t mask = UINT32_MAX;
     uint64_t dh = d >> 32;
 #if SATED_SBPF_V2
-    // Keep the upper word in a register for both size tests and both
-    // quotient digits. The empty constraint preserves its value.
     __asm__("" : "+r"(dh));
+#endif
+#if SATED_SBPF_V2
     if (dh < (UINT64_C(1) << 16)) {
         if (!dh) {
 #else
@@ -163,12 +179,30 @@ uint64_t sated_div_pair(uint64_t lo, uint64_t hi, uint64_t d) {
         }
     }
     uint64_t next = lo >> 32;
-    uint64_t qh = sated_quotient_digit(hi, next, d, dh);
+    uint64_t qh = sated_quotient_digit(hi, next, d, dh
+#if SATED_SBPF_V2
+        , dl
+#endif
+        );
     // The high terms cancel. Unsigned wrap gives the exact two-word-digit remainder.
     uint64_t rest = (hi << 32) + next - qh * d;
-    uint64_t ql = sated_quotient_digit(rest, lo & mask, d, dh);
+    uint64_t ql = sated_quotient_digit(rest, lo & mask, d, dh
+#if SATED_SBPF_V2
+        , dl
+#endif
+        );
     return (qh << 32) | ql;
 }
+
+#if SATED_SBPF_V2
+static __attribute__((always_inline)) inline
+uint64_t sated_div_pair(uint64_t lo, uint64_t hi, uint64_t d) {
+    uint64_t dl = (uint32_t)d;
+    // Expose the low divisor digit to callers so repeated ratios can share it.
+    __asm__("" : "+r"(dl));
+    return sated_div_pair_prepared(lo, hi, d, dl);
+}
+#endif
 
 // With an invariant divisor, strip its factors of two. Bring down the
 // remaining bits in chunks sized to keep every partial dividend in one word.

@@ -368,6 +368,16 @@ class MachineWords(unittest.TestCase):
                 source = emit_sbpf(functions, fn)
                 self.assertEqual("= sated_muldiv_word(" in source, name == "biased")
 
+    def test_v2_division_prepares_the_low_divisor_digit_once(self):
+        from sated.sbpf_division import WIDE_DIVISION
+
+        self.assertIn("uint64_t sated_div_pair_prepared(\n"
+                      "        uint64_t lo, uint64_t hi, uint64_t d, uint64_t dl)",
+                      WIDE_DIVISION)
+        self.assertIn("uint64_t dl = (uint32_t)d;", WIDE_DIVISION)
+        self.assertEqual(WIDE_DIVISION.count(", dl\n#endif\n        );"), 2)
+        self.assertIn("#else\n        (uint32_t)d;\n#endif", WIDE_DIVISION)
+
     def test_budget_elision_counts_folds_and_eager_calls(self):
         from sated.checker import load
         from sated.sbpf_dispatch import fits_call_budget
