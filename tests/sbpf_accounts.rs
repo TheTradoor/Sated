@@ -260,6 +260,15 @@ fn main() {
     valid[0] = 10;
     run("no account", pid, 48, vec![], valid.clone(), None);
     run("extra account", pid, 48, vec![AccountMeta::new(key,false); 2], valid.clone(), None);
+    if args.get(2).map(String::as_str) == Some("--account-flags") {
+        // A signer sets a nonzero header byte outside the adapter's writable mask.
+        let mut vault_output = vec![0_u8; 48];
+        vault_output[0] = 1;
+        run("writable signer", pid, 48, vec![AccountMeta::new(key, true)],
+            valid.clone(), Some(vault_output));
+        run("read-only signer", pid, 48, vec![AccountMeta::new_readonly(key, true)],
+            valid.clone(), None);
+    }
     run("read only", pid, 48, vec![AccountMeta::new_readonly(key,false)], valid.clone(), None);
     for i in [0, 8, 16, 24] {
         let mut owner = [42; 32];
