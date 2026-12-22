@@ -10,7 +10,7 @@ The fee schedule computes its first two exponent bits from the exact first four 
 
 ## Verification
 
-Built both dispatchers with the commands in [docs/sbpf.md](docs/sbpf.md). The 14,304-byte v2 ELF has SHA-256 `38d5032661dacd529fbf0adf40da50153119404c8a1339e7f8815928bdc48284`. The 10,320-byte default v3 ELF has SHA-256 `747eff1d0e4b86456128a09f6a1802e35d74a3fae5fb0eb388d4031615815e7b`. The unchanged Rootbit v3.5 preview ELF is 8,392 bytes. Each seed has 10,000 accepted transactions per operation and six checked output words. Both decision lanes used the same locked LiteSVM 0.18.1 runner. Replayed Rootbit receipts matched the pinned reference.
+Built both dispatchers with the commands in [docs/sbpf.md](docs/sbpf.md). The 14,304-byte v2 ELF has SHA-256 `38d5032661dacd529fbf0adf40da50153119404c8a1339e7f8815928bdc48284`. The 10,184-byte default v3 ELF has SHA-256 `0a0d638122bf1f2058d1687dd9261451720c7f4afdc99054fbace47b641c2a5b`. The unchanged Rootbit v3.5 preview ELF is 8,392 bytes. Each seed has 10,000 accepted transactions per operation and six checked output words. Both decision lanes used the same locked LiteSVM 0.18.1 runner. Replayed Rootbit receipts matched the pinned reference.
 
 | Seed | Sated mean / P95 CU | Rootbit mean / P95 CU | Sated wins / ties / losses |
 |---|---:|---:|---:|
@@ -21,6 +21,8 @@ Built both dispatchers with the commands in [docs/sbpf.md](docs/sbpf.md). The 14
 Fee schedule won every one of the 10,000 pairs on each seed. Its primary mean/P95 was 131.503/304 versus 154.227/358. Linear mode won all 3,256 primary pairs at 95.648/99 versus 112.299/115. The independent fee P95 was 303 versus 355. Joining by operation and case found zero previous winners lost on each seed. The [per-operation CSV](docs/basis-point-power-results.csv) also includes the slower default v3 results. Reproduce both locked v2 corpora with [the CI replay](tools/replay_sbpf_v2.sh). The strict gate now covers twelve operations including fee schedule.
 
 Both ELFs passed `sated_accounts full.so edges.csv` (2,008 validation, rejection and rollback transactions per ELF). Both locked seeds passed `tools/score_rootbit35.py` with overall, fixed, linear and twelve strict operation gates. The two new Python regressions passed, including 184 comparisons with the generic scaled-power implementation. Lean 4.19 is unavailable locally. The full Lean axiom audit, wide VM suite and platform jobs must pass on the PR head. Run `python3 .github/check_handoff.py origin/main HEAD` after committing.
+
+The [first PR 55 CI run](https://github.com/TheTradoor/Sated/actions/runs/51150014026/job/157967743253) passed the fixed-scale Lean audit but caught the default ELF exceeding the legacy 10,216-byte Rootbit v2.3 budget. Increasing the v3 dispatcher inline threshold from 80 to 90 reduced the release ELF to 10,184 bytes. Both legacy release and development corpora retained every strict win, with vault at most 54 CU and full-width liquidity P95 of 447 CU. The previous and ELF-derived holdouts also retained every win. Both current v3.5 comparison seeds were replayed for the final default ELF.
 
 ## Blockers
 

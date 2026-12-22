@@ -489,7 +489,7 @@ static __attribute__((always_inline)) inline uint64_t sated_reject(void) {
             key = id(arm)
             if key not in names:
                 names[key] = f"sated_arm_{tag}"
-                inline = arm is arms[hot] or small_arm(functions[arm.at.text], limit=160 if version == 2 else 80)
+                inline = arm is arms[hot] or small_arm(functions[arm.at.text], limit=160 if version == 2 else 90)
                 emit_path(names[key], arm, "always_inline" if inline else "noinline,minsize", admitted=True)
             if tag != hot:
                 cold.append((tag, names[key]))
