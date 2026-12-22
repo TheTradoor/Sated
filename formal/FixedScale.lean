@@ -587,4 +587,13 @@ theorem rent_threshold (size rate multiplier : Nat)
     Nat.lt_of_le_of_lt (Nat.mul_le_mul len hr) (by decide),
     Nat.lt_of_le_of_lt (Nat.mul_le_mul len eff) (by decide), Nat.mul_assoc _ _ _⟩
 
+/-- A validated one-or-two multiplier is an exact bounded shift. -/
+theorem bounded_rate_shift (rate factor : Nat) (hr : rate ≤ 4294967295)
+    (hf : factor = 1 ∨ factor = 2) :
+    rate <<< (factor - 1) = rate * factor ∧ rate * factor < word := by
+  constructor
+  · rcases hf with rfl | rfl <;> simp [Nat.shiftLeft_eq]
+  · apply Nat.lt_of_le_of_lt (Nat.mul_le_mul hr (show factor ≤ 2 by omega))
+    decide
+
 end Sated.FixedScale
