@@ -8,6 +8,8 @@ Branch `perf/rent-rate` starts at [e88898f](https://github.com/TheTradoor/Sated/
 
 Factor the common rent rate and compare the eligibility predicate and branch order in the complete dispatcher. Add 70 independent oracle cases at the size, balance, rate and multiplier limits, including six invalid instructions that must roll back.
 
+A second round tests equality of the computed thresholds and a zero-or-old-balance floor for underfunded accounts. The zero-rate case is always funded. For positive rates, equal thresholds are equivalent to equal lengths. Added a Lean bound for both product groupings.
+
 ## Verification
 
 The primary production corpus has 7,985 funded or empty-account rent inputs with a three-CU deficit. The other 2,015 cost four or seven CU more than Rootbit. The workflow replays both seeds, the complete immutable Rootbit ELF and the expanded rejection suite.

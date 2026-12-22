@@ -23,6 +23,12 @@ ALLOWED = "x.c == 0u64 || x.c >= fresh || (x.b == x.d && x.c <= x.a && x.a < old
 REORDER = "x.c >= fresh || x.c == 0u64 || (x.a < fresh && x.c <= x.a && x.b == x.d)"
 
 
+# A zero rate makes every account funded. For a positive rate, equal rent
+# thresholds imply equal lengths. Comparing the outputs can free both lengths.
+THRESHOLD = "x.c >= fresh || x.c == 0u64 || (old == fresh && x.c <= x.a && x.a < old)"
+FLOOR = "x.c >= fresh || x.c <= (if old == fresh && x.a < old { x.a } else { 0u64 })"
+
+
 def layout(mode, word, cases, hot):
     if mode == "normal":
         return balanced_cases(word, cases, hot)
@@ -45,9 +51,12 @@ def main():
     base = Path("examples/solana/finance.sated").read_text()
     assert base.count(OLD) == base.count(ALLOWED) == 1
     for name, rate, allowed, mode in [
-        ("rate", RATE, ALLOWED, "normal"), ("reorder", RATE, REORDER, "normal"),
-        ("second", RATE, REORDER, "second"), ("regional", RATE, REORDER, "regional"),
-        ("wide", RATE.replace("x.e*x.f", "(x.e.u128*x.f.u128).u64"), ALLOWED, "regional"),
+        ("threshold-normal", RATE, THRESHOLD, "normal"),
+        ("threshold-second", RATE, THRESHOLD, "second"),
+        ("floor-second", RATE, FLOOR, "second"),
+        ("floor-regional", RATE, FLOOR, "regional"),
+        ("floor-normal", RATE, FLOOR, "normal"),
+        ("threshold-regional", RATE, THRESHOLD, "regional"),
     ]:
         out = args.output / name
         out.mkdir(parents=True)
