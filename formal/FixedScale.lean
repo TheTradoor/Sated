@@ -801,4 +801,12 @@ theorem schedule_fee_cap (price variableFee cap : Nat) (hp : price < 2^35)
     · exact (Nat.min_eq_right (by omega)).symm
     · exact (Nat.min_eq_left (by omega)).symm
 
+/-- A period-dependent price observes the count only on the non-fixed, positive-duration arm. -/
+theorem schedule_defer_periods (mode duration now start periods base : Nat) (price : Nat → Nat) :
+    (let k := if duration = 0 ∨ now < start then periods else min periods ((now - start) / duration)
+     if mode = 0 ∨ duration = 0 then base else price k) =
+    (if mode = 0 ∨ duration = 0 then base
+     else price (if now < start then periods else min periods ((now - start) / duration))) := by
+  by_cases hd : duration = 0 <;> simp [hd]
+
 end Sated.FixedScale
