@@ -58,14 +58,12 @@ def main():
     args = parser.parse_args()
     base = Path("examples/solana/finance.sated").read_text()
     assert base.count(OLD) == base.count(ALLOWED) == 1
-    for name, single_first, mode, barrier, split_tails in [
-        ("pivot6", True, "pivot6", False, False),
-        ("pivot6-pointer", True, "pivot6", "pointer", False),
-        ("pivot6-double", False, "pivot6", "pointer", False),
-        ("right", True, "right", False, False),
-        ("right-double", False, "right", False, False),
-        ("right-pointer", True, "right", "pointer", False),
+    for name, mode, hot_percent, rent_percent in [
+        ("likely-second", "second", 90, 50), ("likely6", "pivot6", 90, 50),
+        ("likely7", "regional", 90, 50), ("likely-right", "right", 90, 50),
+        ("weighted6", "pivot6", 50, 75), ("weighted-right", "right", 50, 75),
     ]:
+        single_first = True
         allowed = THRESHOLD
         out = args.output / name
         out.mkdir(parents=True)
@@ -90,21 +88,15 @@ def main():
             functions = load_project(source)
             with patch("sated.sbpf.balanced_cases", lambda w, c, h: layout(mode, w, c, h)):
                 emitted = emit_sbpf(functions, functions["dispatch"], version=2, first_tag=9)
-        if barrier == "pointer":
-            emitted = emitted.replace("  return sated_dispatch_rest(buf);",
-                                      '  __asm__("" : "+r"(buf));\n  return sated_dispatch_rest(buf);')
-        elif barrier:
-            # Separate tag comparisons across the requested hot arm. An empty
-            # read/write register constraint emits no instruction.
-            start = emitted.index("sated_dispatch_rest(uint64_t *buf) {")
-            end = emitted.index("\n}", start)
-            cold = emitted[start:end].replace("uint64_t *buf)", "uint64_t *buf, uint64_t tag)")
-            cold = cold.replace("buf[1300]", "tag")
-            emitted = emitted[:start] + cold + emitted[end:]
-            emitted = emitted.replace("  return sated_dispatch_rest(buf);",
-                                      '  uint64_t tag = buf[1300];\n  __asm__("" : "+r"(tag));\n'
-                                      '  return sated_dispatch_rest(buf, tag);')
-        link_sbpf(emitted, args.platform, out, version=2, split_tails=split_tails)
+        # Supply branch weights as compiler layout hints; the predicates,
+        # admitted inputs, and error paths stay identical.
+        for tag, percent in [(9, hot_percent), (11, rent_percent)]:
+            condition = f"if (buf[1300] == UINT64_C({tag}))"
+            weighted = f"if (__builtin_expect_with_probability(buf[1300] == UINT64_C({tag}), 1, {percent / 100}))"
+            if condition not in emitted:
+                raise ValueError(f"missing dispatch guard for {tag}")
+            emitted = emitted.replace(condition, weighted)
+        link_sbpf(emitted, args.platform, out, version=2)
         elf = out / "program.so"
         subprocess.run([args.runners / "sated_accounts", elf, args.edges], check=True)
         for seed, ref in [(350035, args.baseline), (3763404382, args.baseline / "holdout")]:
