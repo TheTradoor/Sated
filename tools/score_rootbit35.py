@@ -32,7 +32,7 @@ def p95(values):
     return sorted(values)[(95 * len(values) + 99) // 100 - 1]
 
 
-def score(folder, *, require_wins=(), require_overall=False):
+def score(folder, *, require_wins=(), require_overall=False, require_linear_fee_wins=False):
     rb, sat = (read(folder, name) for name in ("rootbit", "sated"))
     with (folder / "summary.csv").open("w") as stream:
         out = csv.writer(stream)
@@ -46,6 +46,19 @@ def score(folder, *, require_wins=(), require_overall=False):
     for opcode in require_wins:
         if any(s >= r for s, r in zip(sat[opcode - 1], rb[opcode - 1], strict=True)):
             raise ValueError(f"{NAMES[opcode - 1]} needs strictly fewer CU on every pair")
+    if require_linear_fee_wins:
+        with (folder / "full.csv").open() as stream:
+            fee_inputs = (row for row in csv.reader(stream) if row[1] == "8")
+            linear_cases = 0
+            for case, (row, r, s) in enumerate(zip(fee_inputs, rb[7], sat[7], strict=True)):
+                if int(row[0]) != case:
+                    raise ValueError("fee input and observation case IDs differ")
+                if row[2] == "1":
+                    linear_cases += 1
+                    if s >= r:
+                        raise ValueError(f"linear fee case {case}: Sated {s}, Rootbit {r}")
+            if not linear_cases:
+                raise ValueError("expected at least one linear fee input")
     if require_overall:
         all_rb, all_sat = sum(rb, []), sum(sat, [])
         if sum(all_sat) >= sum(all_rb) or p95(all_sat) >= p95(all_rb):
@@ -57,5 +70,7 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path)
     parser.add_argument("--require-wins", nargs="+", type=int, choices=range(1, len(NAMES) + 1), default=[])
     parser.add_argument("--require-overall", action="store_true")
+    parser.add_argument("--require-linear-fee-wins", action="store_true")
     args = parser.parse_args()
-    score(args.folder, require_wins=args.require_wins, require_overall=args.require_overall)
+    score(args.folder, require_wins=args.require_wins, require_overall=args.require_overall,
+          require_linear_fee_wins=args.require_linear_fee_wins)

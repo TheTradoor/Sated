@@ -766,4 +766,39 @@ theorem guarded_ratio_fits (a b d amax bmax : Nat)
   have h := Nat.lt_of_le_of_lt (Nat.mul_le_mul ha hb) hmax
   exact ⟨h, Nat.lt_of_le_of_lt (Nat.div_le_self _ _) h⟩
 
+/-- The high-rate base share is capped and its threshold is a multiple of ten. -/
+theorem protocol_fee_exact (rate : Nat) :
+    (if rate > 10000000 then 1500000 + rate / 10 else min (rate / 2) 2500000) =
+    min (rate / 2) 2500000 + (if rate > 10000000 then (rate - 10000000) / 10 else 0) := by
+  by_cases h : rate > 10000000
+  · rw [if_pos h, if_pos h, Nat.min_eq_right (by omega)]
+    omega
+  · simp [h]
+
+/-- Even a full-word factor leaves room for the variable fee in the uncapped sum. -/
+theorem schedule_price_bound (base factor : Nat) (hb : base ≤ 890000000) (hf : factor ≤ word) :
+    base * factor / 1000000000000000000 < 2^35 := by
+  apply (Nat.div_lt_iff_lt_mul (by decide)).mpr
+  exact Nat.lt_of_le_of_lt (Nat.mul_le_mul hb hf) (by decide)
+
+/-- Bounds on both inputs also cover the rounding bias before division. -/
+theorem schedule_variable_bound (h i : Nat) (hh : h ≤ 16777215) (hi : i ≤ 16777215) :
+    (h*h*i + 99999999999) / 100000000000 < 2^36 := by
+  apply (Nat.div_lt_iff_lt_mul (by decide)).mpr
+  exact Nat.lt_of_le_of_lt
+    (Nat.add_le_add_right (Nat.mul_le_mul (Nat.mul_le_mul hh hh) hi) 99999999999) (by decide)
+
+/-- The old addition fits. The new short-circuit comparison selects the same cap. -/
+theorem schedule_fee_cap (price variable cap : Nat) (hp : price < 2^35)
+    (hv : variable < 2^36) :
+    price + variable < word ∧
+    (if variable ≥ cap ∨ price ≥ cap - variable then cap else price + variable) =
+    min (price + variable) cap := by
+  constructor
+  · unfold word
+    omega
+  · split
+    · exact (Nat.min_eq_right (by omega)).symm
+    · exact (Nat.min_eq_left (by omega)).symm
+
 end Sated.FixedScale

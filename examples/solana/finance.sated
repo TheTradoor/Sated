@@ -12,7 +12,8 @@ fn ceil_ratio(a:u64,b:u64,d:u64)->u64 requires d > 0u64;
 { ((a.u128 * b.u128 + (d - 1u64).u128) / d.u128).u64 }
 fn strict_ratio(a:u64,b:u64,d:u64)->u64 { ((a.u128*b.u128-1u128)/d.u128).u64 }
 fn protocol(rate:u64)->u64 {
-    min64(rate / 2u64,2500000u64) + if rate > 10000000u64 { (rate - 10000000u64) / 10u64 } else { 0u64 }
+    // Above the threshold, the base share is capped and the threshold divides by ten exactly.
+    if rate > 10000000u64 { 1500000u64 + rate / 10u64 } else { min64(rate / 2u64,2500000u64) }
 }
 fn wallet(x:Input)->Output
     requires x.a >= 10000000u64 && x.c >= 1u64 && x.c <= 10000u64;
@@ -114,7 +115,9 @@ fn schedule(x:Input)->Output
         }
     };
     let variable = ceil_ratio(x.h*x.h,x.i,100000000000u64);
-    let total = min64(price+variable,890000000u64);
+    let total = if variable >= 890000000u64 || price >= 890000000u64-variable {
+        890000000u64
+    } else { price+variable };
     Output(1u64,price,variable,total,protocol(total),0u64)
 }
 fn vesting(x:Input)->Output {
