@@ -280,6 +280,18 @@ def emit_sbpf(functions, entry, *, version=3, first_tag=None, leaf_tag=None, sub
     parts = [WIDE_SCALARS, WIDE_DIVISION, CONTEXT, declarations(types, printing=False)]
     if version == 2:
         parts.insert(0, "#define SATED_SBPF_V2 1")
+    parts.append("""
+static __attribute__((always_inline)) inline uint64_t sated_reject(void) {
+#if SATED_SBPF_V2
+    // Keep the ABI failure value off the successful path through the dispatcher.
+    uint64_t error;
+    __asm__ volatile ("mov64 %0, 1" : "=r"(error));
+    return error;
+#else
+    return 1;
+#endif
+}
+""")
     for fn in reachable.values():
         if fn is entry:
             continue
@@ -319,7 +331,7 @@ def emit_sbpf(functions, entry, *, version=3, first_tag=None, leaf_tag=None, sub
         code = [f"static __attribute__(({attribute})) uint64_t {name}(uint64_t *buf) {{",
                 f"  SatedContext ctx = {{.remaining = {CALL_BUDGET}}};",
                 f"  {ctype(path.returns)} result = sated_fn_{c_symbol(path.name.text)}({', '.join(args)});",
-                "  if (ctx.status) return 1;"]
+                "  if (ctx.status) return sated_reject();"]
         index = 12
         for field, field_type in outputs:
             value = f"result.f_{field}" if field is not None else "result"
@@ -359,9 +371,9 @@ def emit_sbpf(functions, entry, *, version=3, first_tag=None, leaf_tag=None, sub
     metadata = ("(buf[1] & UINT64_C(0x00ff00ff)) != UINT64_C(0x000100ff)" if plan else
                 "((const unsigned char *)buf)[8] != 255 || !((const unsigned char *)buf)[10]")
     lines = ["uint64_t entrypoint(uint64_t *buf) {",
-             f"  if (buf[0] != 1 || {metadata} || buf[11] != {8*out_words}) return 1;",
-             f"  if (buf[{size_at}] != {8*words}) return 1;",
-             f"  for (int j = 0; j < 4; ++j) if (buf[6+j] != buf[{pid}+j]) return 1;"]
+             f"  if (buf[0] != 1 || {metadata} || buf[11] != {8*out_words}) return sated_reject();",
+             f"  if (buf[{size_at}] != {8*words}) return sated_reject();",
+             f"  for (int j = 0; j < 4; ++j) if (buf[6+j] != buf[{pid}+j]) return sated_reject();"]
     if plan:
         parts.insert(0, "#define SATED_SHARED_RATIOS 1")
         word, hot, arms = plan
