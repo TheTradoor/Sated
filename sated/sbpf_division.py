@@ -133,7 +133,7 @@ static __attribute__((always_inline)) inline
 #else
 static __attribute__((noinline))
 #endif
-uint64_t sated_div_pair(uint64_t hi, uint64_t lo, uint64_t d) {
+uint64_t sated_div_pair(uint64_t lo, uint64_t hi, uint64_t d) {
     const uint64_t mask = UINT32_MAX;
     uint64_t dh = d >> 32;
 #if SATED_SBPF_V2
@@ -205,8 +205,10 @@ uint64_t sated_ratio_shared(
         uint64_t a, uint64_t b, uint64_t bias, uint64_t d, int *status) {
 #if SATED_SBPF_V2
     // A word product plus a word bias always fits in two words.
-    SatedU128 numerator = sated_word_product_inline(a, b) + bias;
-    uint64_t hi = numerator >> 64, lo = (uint64_t)numerator;
+    SatedU128 product = sated_word_product_inline(a, b);
+    uint64_t lo = (uint64_t)product + bias;
+    // The low addition carries exactly when its wrapped sum is below the bias.
+    uint64_t hi = (uint64_t)(product >> 64) + (lo < bias);
 #else
     SatedU128 product = sated_word_product_inline(a, b);
     uint64_t hi = product >> 64, lo = (uint64_t)product;
@@ -219,7 +221,7 @@ uint64_t sated_ratio_shared(
         *status = 1;
         return 0;
     }
-    return hi ? sated_div_pair(hi, lo, d) : lo / d;
+    return hi ? sated_div_pair(lo, hi, d) : lo / d;
 }
 
 static __attribute__((noinline)) uint64_t sated_decimal_ratio(uint64_t a, uint64_t b, int *status) {
@@ -269,6 +271,13 @@ static __attribute__((always_inline)) inline uint64_t sated_muldiv_word(
         // The accumulator initially represents exactly one decimal unit.
         if (a == d) return b;
 #endif
+#if SATED_SBPF_V2
+        // With zero bias and a nonzero fixed divisor, zero and identity
+        // products have exact word results. Both operands were evaluated.
+        if (__builtin_expect(!a || !b, 0)) return 0;
+        if (a == d) return b;
+        if (b == d) return a;
+#endif
         return sated_decimal_ratio(a, b, status);
     }
     return sated_ratio_shared(a, b, bias, d, status);
@@ -298,7 +307,7 @@ static __attribute__((always_inline)) inline uint64_t sated_muldiv_word(
         unsigned width = 64 - __builtin_clzll(d >> shift);
         if (width <= 42 && hi) return sated_div_scaled(n, d, shift, width);
     }
-    return hi ? sated_div_pair(hi, lo, d) : lo / d;
+    return hi ? sated_div_pair(lo, hi, d) : lo / d;
 }
 
 #endif
@@ -313,6 +322,6 @@ static __attribute__((always_inline)) inline SatedU128 sated_div_u128(SatedU128 
         upper = hi / d;
         hi -= upper * d;
     }
-    return ((SatedU128)upper << 64) | sated_div_pair(hi, lo, d);
+    return ((SatedU128)upper << 64) | sated_div_pair(lo, hi, d);
 }
 """

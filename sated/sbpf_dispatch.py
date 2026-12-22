@@ -97,7 +97,7 @@ def balanced_cases(word, cases, hot, low=0, high=(1 << 64) - 1, leaf_tag=None,
         # The caller has already dispatched the hot tag. Values outside the
         # entry's declared bounds still require an explicit rejection here.
         only = low == high == tag or (high == low + 1 and {low, high} == {tag, hot})
-        guard = "" if only else f"if ({word} != UINT64_C({tag})) return 1; "
+        guard = "" if only else f"if ({word} != UINT64_C({tag})) return sated_reject(); "
         return f"{guard}return {name}(buf);"
     if leaf_tag is not None and len(cases) <= 4:
         for index, (tag, name) in enumerate(cases):
