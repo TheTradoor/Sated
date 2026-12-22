@@ -8,12 +8,14 @@ import tempfile
 
 from .native import Emitter
 from .native_values import c_symbol, ctype, declarations
-from .native_wide import WIDE_SCALARS
+from .native_wide import WIDE_SCALARS, c_integer
 from .sbpf_dispatch import balanced_cases, bounded_arms, fits_call_budget, small_arm
-from .sbpf_returns import (bounded_word_ranges, constant_terminal_tails,
+from .sbpf_returns import (bounded_word_ranges, branched_boolean_stores,
+                           constant_terminal_tails,
                            direct_boolean_stores, direct_stack_offsets, local_returns,
                            preferred_selector_fallbacks,
-                           record_result_returns, saturating_boolean_stores)
+                           record_result_returns, reuse_dead_add_operand,
+                           saturating_boolean_stores)
 from .sbpf_division import WIDE_DIVISION
 from .runtime import CALL_BUDGET
 from .syntax import MAX_INTEGER, SatedError
@@ -210,7 +212,25 @@ def guarded_word_ratio(node):
 
 
 class SbpfV2Emitter(SbpfEmitter):
+    def __init__(self, types, returns="u8", *, metered=True, word_flags=()):
+        super().__init__(types, returns, metered=metered)
+        self.word_flags = frozenset(word_flags)
+
     def expr(self, node):
+        if node.kind == "call" and node.at.text in self.word_flags:
+            terms = direct_conjunction_terms(node.children[0])
+            if terms is not None and len(terms) >= 2:
+                result = self.temp(ty=node.ty)
+                denied = f"sated_bool_denied_{self.counter}"
+                complete = f"sated_bool_complete_{self.counter}"
+                for term in terms:
+                    self.write(f"if (!({term})) goto {denied};")
+                self.write(f'__asm__ volatile ("mov64 %0, 1" : "=r"({result}));')
+                self.write(f"goto {complete};")
+                self.write(f"{denied}:")
+                self.write(f'__asm__ volatile ("mov64 %0, 0" : "=r"({result}));')
+                self.write(f"{complete}:;")
+                return result
         ratio = guarded_word_ratio(node)
         if ratio is not None:
             return super().expr(ratio)
@@ -233,6 +253,67 @@ class SbpfV2Emitter(SbpfEmitter):
         super().fail(f"__builtin_expect(!!({condition}), 0)", at, message, status)
 
 
+def direct_boolean_expression(node):
+    """Keep a side-effect-free word predicate as one short-circuit C expression."""
+    if node.kind == "literal" and node.ty == "bool":
+        return "1" if node.at.text == "true" else "0"
+    if node.kind == "name" and node.ty == "bool":
+        return f"v_{node.at.text}"
+    if node.kind == "unary" and node.at.text == "!":
+        value = direct_boolean_expression(node.children[0])
+        return None if value is None else f"!({value})"
+    if node.kind != "binary":
+        return None
+    if node.at.text in ("&&", "||"):
+        values = [direct_boolean_expression(child) for child in node.children]
+        if None in values:
+            return None
+        operator = " && " if node.at.text == "&&" else " || "
+        return "(" + operator.join(values) + ")"
+    if node.at.text not in ("==", "!=", "<", "<=", ">", ">="):
+        return None
+
+    def word(child):
+        if child.kind == "name" and child.ty in ("u16", "u64", "u128"):
+            return f"v_{child.at.text}"
+        if child.kind == "literal" and child.ty in ("u16", "u64", "u128"):
+            return c_integer(int(child.at.text.partition("u")[0]), child.ty)
+        if (child.kind == "field" and child.children[0].kind == "name"
+                and child.ty in ("u16", "u64", "u128")):
+            return f"v_{child.children[0].at.text}.f_{child.at.text}"
+        return None
+
+    left, right = (word(child) for child in node.children)
+    if left is None or right is None:
+        return None
+    return f"({left} {node.at.text} {right})"
+
+
+def direct_conjunction_terms(node):
+    """Return ordered, non-faulting comparisons from a short-circuit conjunction."""
+    if node.kind == "binary" and node.at.text == "&&":
+        left = direct_conjunction_terms(node.children[0])
+        right = direct_conjunction_terms(node.children[1])
+        return None if left is None or right is None else left + right
+    expression = direct_boolean_expression(node)
+    return None if expression is None else (expression,)
+
+
+def boolean_word_helpers(functions):
+    """Find pure helpers that convert one Boolean to the u64 values one and zero."""
+    helpers = set()
+    for fn in functions.values():
+        if (len(fn.params) != 1 or fn.params[0][1] != "bool" or fn.returns != "u64"
+                or fn.requires or fn.locals or fn.ensures or fn.body.kind != "if"):
+            continue
+        condition, yes, no = fn.body.children
+        if (condition.kind == "name" and condition.at.text == fn.params[0][0].text
+                and yes.kind == no.kind == "literal"
+                and yes.at.text == "1u64" and no.at.text == "0u64"):
+            helpers.add(fn.name.text)
+    return helpers
+
+
 def abi_fields(functions, ty, at):
     if ty in ("u64", "u128"):
         return [(None, ty)]
@@ -242,7 +323,8 @@ def abi_fields(functions, ty, at):
     raise SatedError("sBPF ABI expects u64, u128 or flat records of these integers", at)
 
 
-def emit_sbpf(functions, entry, *, version=3, first_tag=None, leaf_tag=None, subtree_tags=(), outline_scalar=None):
+def emit_sbpf(functions, entry, *, version=3, first_tag=None, leaf_tag=None,
+              subtree_tags=(), outline_scalar=None):
     inputs = [abi_fields(functions, ty, token) for token, ty in entry.params]
     outputs = abi_fields(functions, entry.returns, entry.name)
     reachable = {}
@@ -282,6 +364,7 @@ def emit_sbpf(functions, entry, *, version=3, first_tag=None, leaf_tag=None, sub
             raise SatedError("--outline-scalar needs a reachable sBPF v2 helper returning u64 "
                              "with at most four u64 parameters", entry.name)
     emitter = SbpfV2Emitter if version == 2 else SbpfEmitter
+    emitter_options = ({"word_flags": boolean_word_helpers(functions)} if version == 2 else {})
     metered = not fits_call_budget(functions, entry)
     parts = [WIDE_SCALARS, WIDE_DIVISION, CONTEXT, declarations(types, printing=False)]
     if version == 2:
@@ -303,7 +386,8 @@ static __attribute__((always_inline)) inline uint64_t sated_reject(void) {
             continue
         attribute = ("__attribute__((noinline))" if fn.name.text == outline_scalar
                      else "__attribute__((always_inline)) inline")
-        parts.append(f"static {attribute} " + emitter(types, fn.returns, metered=metered).function(fn))
+        parts.append(f"static {attribute} "
+                     + emitter(types, fn.returns, metered=metered, **emitter_options).function(fn))
 
     # Solana's aligned loader ABI reserves 10,240 growth bytes after account data.
     # The validated lengths below make all following offsets independent of instruction contents.
@@ -335,7 +419,8 @@ static __attribute__((always_inline)) inline uint64_t sated_reject(void) {
         # Keep all Sated contracts, local evaluation and budget accounting in each path.
         path = replace(entry, name=replace(entry.name, text="::" + name), body=body,
                        requires=() if admitted else entry.requires)
-        parts.append("static __attribute__((always_inline)) inline " + emitter(types, path.returns, metered=metered).function(path))
+        parts.append("static __attribute__((always_inline)) inline "
+                     + emitter(types, path.returns, metered=metered, **emitter_options).function(path))
         code = [f"static __attribute__(({attribute})) uint64_t {name}(uint64_t *buf) {{",
                 f"  SatedContext ctx = {{.remaining = {CALL_BUDGET}}};",
                 f"  {ctype(path.returns)} result = sated_fn_{c_symbol(path.name.text)}({', '.join(args)});",
@@ -452,6 +537,8 @@ def link_sbpf(source, root, work, *, symbol_map=False, version=3, return_limit=0
             assembly = bounded_word_ranges(assembly)
             assembly = saturating_boolean_stores(assembly)
             assembly = direct_boolean_stores(assembly)
+            assembly = branched_boolean_stores(assembly)
+            assembly = reuse_dead_add_operand(assembly)
             assembly = direct_stack_offsets(assembly)
         path.write_text(assembly)
         compile_object = [*cpu, "-c", "program.s", "-o", "program.o"]
