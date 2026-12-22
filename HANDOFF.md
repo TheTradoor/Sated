@@ -14,6 +14,8 @@ Built the specialized production layout locally with Anza v1.57. Its ELF matches
 
 The [first CI replay](https://github.com/TheTradoor/Sated/actions/runs/50945700570/artifacts/17499038883) gave vesting-first 7,237 strict vesting wins and 2,763 ties on the primary corpus. Every tied input had elapsed periods at or below the cap. A follow-up experiment tests the native unsigned high product as the dynamic u64 overflow check in three dispatch layouts.
 
+The [high-word replay](https://github.com/TheTradoor/Sated/actions/runs/50947206149/artifacts/17499319318) reached six strict sweeps on both seeds. Lower midpoint kept every previous win and both P95s, but increased primary mean from 132.00202 to 132.21538 CU. Test bounded arm-inlining thresholds and shared arm emission against the full gate.
+
 ## Blockers
 
 Nine operations still have losses. Sated's ELF exceeds Rootbit's by 1,384 bytes. The [private website](https://sated-language.bollish-eth.chatgpt.site) returned HTTP 401 and this account has no editable project. No deployment was made. The site editor should add the v2 build option to the Solana setup page and publish the paired comparison, including all losses and both ELF sizes, on the Solana benchmark page using the [named artifact](https://github.com/TheTradoor/Sated/actions/runs/50925535079/artifacts/17492271840). Preserve owner-only access.

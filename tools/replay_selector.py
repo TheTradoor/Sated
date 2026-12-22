@@ -7,10 +7,10 @@ import subprocess
 import sys
 from unittest.mock import patch
 
-from profile_dispatch_ranges import range_tree
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from score_rootbit35 import score
 from sated.modules import load_project
-from sated.sbpf import balanced_cases, bounded_arms, emit_sbpf, link_sbpf
+from sated.sbpf import bounded_arms, emit_sbpf, link_sbpf, small_arm
 
 
 def main():
@@ -19,24 +19,21 @@ def main():
         parser.add_argument(name, type=lambda arg: Path(arg).resolve())
     args = parser.parse_args()
     functions = load_project("examples/solana/finance.sated")
-    for name, use_upper, vesting_first in [
-        ("current-high", False, False), ("vesting-upper-high", True, True),
-        ("vesting-lower-high", False, True)
+    for name, threshold, specialize in [
+        ("shared160", 160, False), ("inline128", 128, True),
+        ("inline112", 112, True), ("inline96", 96, True), ("inline80", 80, True),
     ]:
         build = args.output / name
         build.mkdir(parents=True)
 
         def dispatch(entry, words):
             word, hot, arms = bounded_arms(entry, words)
-            return word, 9 if vesting_first else hot, arms
+            return word, 9, arms
 
-        def layout(word, cases, hot):
-            if use_upper:
-                return range_tree(word, cases, hot, upper=True, coalesce=False)
-            return balanced_cases(word, cases, hot)
-
-        with patch("sated.sbpf.bounded_arms", dispatch), patch("sated.sbpf.balanced_cases", layout):
-            source = emit_sbpf(functions, functions["dispatch"], version=2, specialize_selector=True)
+        with patch("sated.sbpf.bounded_arms", dispatch), patch(
+            "sated.sbpf.small_arm", lambda fn, limit: small_arm(fn, limit=threshold)
+        ):
+            source = emit_sbpf(functions, functions["dispatch"], version=2, specialize_selector=specialize)
         link_sbpf("#define SATED_HIGH_PRODUCT_CHECK 1\n" + source, args.platform, build, version=2)
         elf = build / "program.so"
         print(name, elf.stat().st_size, hashlib.sha256(elf.read_bytes()).hexdigest(), flush=True)
