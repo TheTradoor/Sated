@@ -2,17 +2,15 @@
 
 ## Checkpoint
 
-[PR #34](https://github.com/TheTradoor/Sated/pull/34), branch `perf/rent-rate`, starts at [e88898f](https://github.com/TheTradoor/Sated/commit/e88898f71c13b8d1818c4c09362b7f7715d1cd70). The [production dispatcher](docs/modular-finance.md) wins six complete operations and has eight with losses. Its ELF occupies 9,688 bytes versus Rootbit's 8,392.
+Branch `perf/bounded-rent-shift` starts at [60af7d7](https://github.com/TheTradoor/Sated/commit/60af7d7e8c1ac8b29bdbae8a1bf9c49a9bc14143). The previous [rent study](docs/rent-transition.md) found 558 primary and 586 independent rent ties in the right subtree, all with multiplier two.
 
 ## Changes
 
-Implemented and measured 45 complete-dispatcher variants in seven experimental commits. The [report](docs/rent-transition.md) pins each implementation and raw CI artifact. The [CSV](docs/rent-results.csv) gives each operation and the pooled result on both seeds, including prior wins lost. Added 70 oracle-based rent tests and the Lean theorem `Sated.FixedScale.rent_threshold` for the threshold product bounds and arithmetic equivalence.
+Implement a guarded shift for a rate bounded by 2^32−1 and a multiplier of one or two. Compile the complete program with three layouts and three arithmetic forms. Keep the input guards, rejection and checked threshold narrowing. The separate Lean theorem `bounded_rate_shift` establishes equality and the word bound on this domain.
 
 ## Verification
 
-Replayed 10,000 inputs for each of 14 operations per variant on seeds 350035 and 3763404382. Compared both input corpora, the 8,392-byte Rootbit ELF and every reference CU observation byte for byte with the production artifact. Compared all candidate ELFs with independent local builds. Ran `python tools/audit_finance_replays.py modular-ci/wrap rent-ci{1..7}` on the extracted artifacts and reproduced the per-operation means, nearest-rank P95 and win/tie/loss counts from raw observations.
-
-The Solana VM suite exercises 1,941 oracle vectors plus 15 account and malformed-instruction transactions per build. Ran `python tools/sbpf_edges.py ../oracle` locally and matched the edge corpus. Compiled FixedScale.lean under Lean 4.19.0 with trust level zero and warnings as errors. The new theorem uses propext and Quot.sound. Local CLI sBPF tests passed (6) and guide tests passed (2). The [PR checks](https://github.com/TheTradoor/Sated/pull/34/checks) cover the complete current-head suites. Local tests focused on the Solana changes. Other backends run in CI.
+Built all nine ELFs locally using Anza v1.57 and compiled formal/FixedScale.lean with Lean 4.19.0, trust level zero and warnings as errors. CI runs the locked runner, expanded VM edges and both complete 140,000-input corpora per build.
 
 ## Blockers
 
@@ -22,4 +20,4 @@ The production build has 60,203 wins, 315 ties and 79,482 losses on seed 350035,
 
 ## Next
 
-Start from the [right-subtree experiment](https://github.com/TheTradoor/Sated/blob/2d16b794c004974cfcb1ab0088ad4524d2563070/tools/replay_rent.py). Replace the checked multiply-by-one-or-two branch with a bounded shift by the validated multiplier minus one in the sBPF lowering. Widen the rate or prove the shift fits before narrowing. Check invalid multipliers, maximum rate, both length bounds, full outputs and rollback. Replay both complete corpora with the same runner. Promote only if all 10,000 rent pairs win on each seed, every prior strict win survives and pooled mean and P95 hold or improve. Report sizes and every operation.
+Compare every candidate against the previous production wins and publish both seeds. Promote only if every rent case wins, prior wins survive, and pooled mean and P95 hold or improve on both seeds.
