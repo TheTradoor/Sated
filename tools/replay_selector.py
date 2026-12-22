@@ -20,7 +20,8 @@ def main():
     args = parser.parse_args()
     functions = load_project("examples/solana/finance.sated")
     for name, use_upper, vesting_first in [
-        ("current", False, False), ("upper", True, False), ("vesting-first", True, True)
+        ("current-high", False, False), ("vesting-upper-high", True, True),
+        ("vesting-lower-high", False, True)
     ]:
         build = args.output / name
         build.mkdir(parents=True)
@@ -36,7 +37,7 @@ def main():
 
         with patch("sated.sbpf.bounded_arms", dispatch), patch("sated.sbpf.balanced_cases", layout):
             source = emit_sbpf(functions, functions["dispatch"], version=2, specialize_selector=True)
-        link_sbpf(source, args.platform, build, version=2)
+        link_sbpf("#define SATED_HIGH_PRODUCT_CHECK 1\n" + source, args.platform, build, version=2)
         elf = build / "program.so"
         print(name, elf.stat().st_size, hashlib.sha256(elf.read_bytes()).hexdigest(), flush=True)
         subprocess.run([args.runners / "sated_accounts", elf, args.edges], check=True)
