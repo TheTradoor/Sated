@@ -113,6 +113,24 @@ private theorem read_digit (n off bits m w : Nat) (hm : 0 < m) (hw : m ≤ 2^w)
   change (((top / m * B + rem % word / m) % word, rem % word % m) : Nat × Nat) = (x/m, x%m)
   rw [Nat.mod_eq_of_lt hrem, ← qeq, Nat.mod_eq_of_lt hq, req]
 
+/-- A bounded high word and divisor permit one exact word-sized quotient digit. -/
+theorem bounded_digit_exact {n d k : Nat} (width : k ≤ 64) (positive : 0 < d)
+    (highBound : n / word < 2^k) (divisor : d ≤ 2^(64-k)) (accepted : n / word < d) :
+    cut n k < word ∧
+    appendWord (qr (cut n k % word) d) d k (digit n 0 k) = qr n d := by
+  have head : cut n k < word := by
+    apply (Nat.div_lt_iff_lt_mul (pow_pos k)).mpr
+    rw [Nat.mul_comm]
+    exact (Nat.div_lt_iff_lt_mul (by decide : 0 < word)).mp highBound
+  have small : n / d < word := by
+    apply (Nat.div_lt_iff_lt_mul positive).mpr
+    rw [Nat.mul_comm]
+    exact (Nat.div_lt_iff_lt_mul (by decide : 0 < word)).mp accepted
+  refine ⟨head, ?_⟩
+  rw [Nat.mod_eq_of_lt head]
+  simpa [cut] using read_digit n 0 k d (64-k) positive divisor (by omega)
+    (by omega) (by simpa [cut] using small)
+
 /-- One or two native divisions after removing the scale's power-of-two factor. -/
 def scaled (n m s w : Nat) : Nat :=
   let start := qr (cut n (s+w) % word) m
@@ -629,5 +647,10 @@ theorem vault_debits (balance x y z : Nat) :
     exact ⟨Nat.le_trans (Nat.le_add_right x y) hxy,
       Nat.le_sub_of_add_le (Nat.add_comm x y ▸ hxy),
       Nat.le_sub_of_add_le (Nat.add_comm (x + y) z ▸ h)⟩
+
+/-- A fully used raise has no refund, and an unused raise refunds the paid amount. -/
+theorem refund_endpoints (paid raised : Nat) (positive : 0 < raised) :
+    paid * (raised - raised) / raised = 0 ∧ paid * (raised - 0) / raised = paid := by
+  simp [Nat.mul_div_cancel _ positive]
 
 end Sated.FixedScale
