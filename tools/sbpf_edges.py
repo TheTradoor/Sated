@@ -10,8 +10,8 @@ def cases(candidate, oracle):
     for op in (0, 15, top):
         yield (op, *([0] * 9))
     # Claims at both refund endpoints and around the bounded ratio cutover.
-    for raised in (1, (1 << 40) - 1, 1 << 40, top):
-        for used in (0, raised - 1, raised):
+    for raised in (1, (1 << 40) - 1, 1 << 40, (1 << 40) + 1, top):
+        for used in sorted({0, raised - 1, raised}):
             yield (2, raised, raised, used, top, 0, 0, 0, 0, 0)
     for paid, raised, used in ((0, 0, 0), (2, 1, 1), (1, 1, 2)):
         yield (2, paid, raised, used, top, 0, 0, 0, 0, 0)
