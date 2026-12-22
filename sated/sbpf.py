@@ -11,7 +11,8 @@ from .native_values import c_symbol, ctype, declarations
 from .native_wide import WIDE_SCALARS
 from .sbpf_dispatch import balanced_cases, bounded_arms, fits_call_budget, small_arm
 from .sbpf_returns import (bounded_word_ranges, constant_terminal_tails,
-                           direct_stack_offsets, local_returns)
+                           direct_boolean_stores, direct_stack_offsets, local_returns,
+                           saturating_boolean_stores)
 from .sbpf_division import WIDE_DIVISION
 from .runtime import CALL_BUDGET
 from .syntax import MAX_INTEGER, SatedError
@@ -375,6 +376,8 @@ def link_sbpf(source, root, work, *, symbol_map=False, version=3, return_limit=0
         if version == 2:
             assembly = constant_terminal_tails(assembly)
             assembly = bounded_word_ranges(assembly)
+            assembly = saturating_boolean_stores(assembly)
+            assembly = direct_boolean_stores(assembly)
             assembly = direct_stack_offsets(assembly)
         path.write_text(assembly)
         compile_object = [*cpu, "-c", "program.s", "-o", "program.o"]

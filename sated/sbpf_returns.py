@@ -9,6 +9,175 @@ TERMINAL_INSTRUCTION = re.compile(
     r"mov64 r\d+, (?:-?\d+|r\d+)|exit)")
 
 
+def direct_boolean_stores(assembly):
+    """Store terminal Boolean results on their branches without a value register."""
+    while True:
+        lines = assembly.splitlines(keepends=True)
+        labels = {line.strip().removesuffix(":"): i for i, line in enumerate(lines)
+                  if LABEL.fullmatch(line.strip().removesuffix(":"))}
+        references = {label: len(re.findall(
+            rf"(?<![A-Za-z0-9_]){re.escape(label)}(?![A-Za-z0-9_])", assembly)) - 1
+            for label in labels}
+        instructions = [i for i, line in enumerate(lines)
+                        if line.strip() and not line.lstrip().startswith("#")
+                        and not line.strip().endswith(":")]
+        changed = False
+        for offset in range(len(instructions) - 2):
+            first, branch, second = instructions[offset:offset + 3]
+            assigned = re.fullmatch(r"(\s*)mov32 [wr](\d+), ([01])\s*", lines[first])
+            jump = re.fullmatch(
+                r"(\s*j(?:eq|ne|gt|ge|lt|le) [wr]\d+, (?:-?\d+|[wr]\d+), )"
+                r"(\.LBB\d+_\d+)\s*", lines[branch])
+            other = re.fullmatch(r"\s*mov32 [wr](\d+), ([01])\s*", lines[second])
+            if (assigned is None or jump is None or other is None
+                    or assigned.group(2) != other.group(1)
+                    or assigned.group(3) == other.group(2)):
+                continue
+            target = labels.get(jump.group(2))
+            if (target is None or target <= second or references[jump.group(2)] != 1
+                    or any(line.strip() and not line.lstrip().startswith("#")
+                           for line in lines[second + 1:target])):
+                continue
+            register = f"r{assigned.group(2)}"
+            tail = []
+            for index in range(target + 1, len(lines)):
+                stripped = lines[index].strip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+                if stripped.endswith(":") or not TERMINAL_INSTRUCTION.fullmatch(stripped):
+                    tail = []
+                    break
+                tail.append(index)
+                if stripped == "exit":
+                    break
+            if not tail or lines[tail[-1]].strip() != "exit":
+                continue
+            store = re.compile(rf"(\s*)stxdw (\[r\d+ \+ -?\d+\]), {register}\s*")
+            stores = [index for index in tail if store.fullmatch(lines[index])]
+            uses = sum(len(re.findall(rf"\b{register}\b", lines[index])) for index in tail)
+            if len(stores) != 1 or uses != 1:
+                continue
+            matched = store.fullmatch(lines[stores[0]])
+            fresh = f".Lsated_bool_{first}"
+            endings = ["\n" if lines[index].endswith("\n") else ""
+                       for index in (branch, second)]
+            lines[first] = ""
+            lines[branch] = f"{jump.group(1)}{fresh}{endings[0]}"
+            lines[second] = (f"{matched.group(1)}stdw {matched.group(2)}, {other.group(2)}\n"
+                             f"{matched.group(1)}ja {jump.group(2)}{endings[1]}")
+            lines[target] = (f"{fresh}:\n{matched.group(1)}stdw {matched.group(2)}, "
+                             f"{assigned.group(3)}\n{lines[target]}")
+            lines[stores[0]] = ""
+            assembly = "".join(lines)
+            changed = True
+            break
+        if not changed:
+            return assembly
+
+
+def saturating_boolean_stores(assembly, tail_limit=5):
+    """Split a terminal saturating subtraction and its Boolean result stores."""
+    lines = assembly.splitlines(keepends=True)
+    labels = {line.strip().removesuffix(":"): i for i, line in enumerate(lines)
+              if LABEL.fullmatch(line.strip().removesuffix(":"))}
+    references = {label: len(re.findall(
+        rf"(?<![A-Za-z0-9_]){re.escape(label)}(?![A-Za-z0-9_])", assembly)) - 1
+        for label in labels}
+    instructions = [i for i, line in enumerate(lines)
+                    if line.strip() and not line.lstrip().startswith("#")
+                    and not line.strip().endswith(":")]
+    for offset in range(len(instructions) - 7):
+        slots = instructions[offset:offset + 8]
+        move = re.fullmatch(r"(\s*)mov64 (r\d+), (r\d+)\s*", lines[slots[0]])
+        saturated = re.fullmatch(r"\s*jge (r\d+), (r\d+), \+1\s*", lines[slots[1]])
+        zero = re.fullmatch(r"\s*mov64 (r\d+), (r\d+)\s*", lines[slots[2]])
+        subtract = re.fullmatch(r"\s*sub64 (r\d+), (r\d+)\s*", lines[slots[3]])
+        requested = re.fullmatch(
+            r"(\s*)ldxdw (r\d+), (\[r\d+ \+ -?\d+\])\s*", lines[slots[4]])
+        one = re.fullmatch(r"\s*mov32 [wr](\d+), 1\s*", lines[slots[5]])
+        eligible = re.fullmatch(
+            r"\s*jle (r\d+), (r\d+), (\.LBB\d+_\d+)\s*", lines[slots[6]])
+        no = re.fullmatch(r"\s*mov32 [wr](\d+), 0\s*", lines[slots[7]])
+        if not all((move, saturated, zero, subtract, requested, one, eligible, no)):
+            continue
+        value, source, decrement = move.group(2), move.group(3), saturated.group(2)
+        request, flag, target_name = requested.group(2), f"r{one.group(1)}", eligible.group(3)
+        if (len({value, source, decrement, request}) != 4
+                or saturated.group(1) != value
+                or zero.groups() != (value, decrement)
+                or subtract.groups() != (value, decrement)
+                or eligible.group(1) != request or eligible.group(2) != value
+                or no.group(1) != one.group(1) or references.get(target_name) != 1):
+            continue
+        target = labels.get(target_name)
+        if (target is None or target <= slots[7] or any(
+                line.strip() and not line.lstrip().startswith("#")
+                for line in lines[slots[7] + 1:target])):
+            continue
+        tail = []
+        for index in range(target + 1, len(lines)):
+            stripped = lines[index].strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            if stripped.endswith(":") or not TERMINAL_INSTRUCTION.fullmatch(stripped):
+                tail = []
+                break
+            tail.append(index)
+            if stripped == "exit":
+                break
+        if not tail or lines[tail[-1]].strip() != "exit":
+            continue
+        stores = {}
+        for register in (source, value, flag):
+            pattern = re.compile(rf"(\s*)stxdw (\[r\d+ \+ -?\d+\]), {register}\s*")
+            found = [(index, pattern.fullmatch(lines[index])) for index in tail]
+            found = [(index, match) for index, match in found if match is not None]
+            if len(found) != 1:
+                break
+            stores[register] = found[0]
+        if len(stores) != 3:
+            continue
+        removed = {stores[register][0] for register in stores}
+        common = [lines[index] for index in tail if index not in removed]
+        if len(common) > tail_limit or any(re.search(
+                rf"\b(?:{source}|{value}|{flag}|{request}|{decrement})\b", line)
+                for line in common):
+            continue
+        p_store, q_store, flag_store = (stores[register][1]
+                                        for register in (source, value, flag))
+        indent = move.group(1)
+        zero_label = f".Lsated_sat_zero_{slots[0]}"
+        false_label = f".Lsated_sat_false_{slots[0]}"
+        zero_false_label = f".Lsated_sat_zero_false_{slots[0]}"
+        common_text = "".join(common)
+        block = [
+            f"{requested.group(1)}ldxdw {request}, {requested.group(3)}\n",
+            f"{p_store.group(1)}stxdw {p_store.group(2)}, {source}\n",
+            f"{indent}jle {source}, {decrement}, {zero_label}\n",
+            f"{indent}sub64 {source}, {decrement}\n",
+            f"{q_store.group(1)}stxdw {q_store.group(2)}, {source}\n",
+            f"{indent}jgt {request}, {source}, {false_label}\n",
+            f"{flag_store.group(1)}stdw {flag_store.group(2)}, 1\n",
+            common_text,
+            f"{false_label}:\n",
+            f"{flag_store.group(1)}stdw {flag_store.group(2)}, 0\n",
+            common_text,
+            f"{zero_label}:\n",
+            f"{q_store.group(1)}stdw {q_store.group(2)}, 0\n",
+            f"{indent}jne {request}, 0, {zero_false_label}\n",
+            f"{flag_store.group(1)}stdw {flag_store.group(2)}, 1\n",
+            common_text,
+            f"{zero_false_label}:\n",
+            f"{flag_store.group(1)}stdw {flag_store.group(2)}, 0\n",
+            common_text,
+        ]
+        lines[slots[0]] = "".join(block)
+        for index in range(slots[0] + 1, tail[-1] + 1):
+            lines[index] = ""
+        return saturating_boolean_stores("".join(lines), tail_limit)
+    return assembly
+
+
 def bounded_word_ranges(assembly):
     """Use direct unsigned bounds and remove a now-redundant pointer save."""
     lines = assembly.splitlines(keepends=True)

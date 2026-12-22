@@ -44,6 +44,48 @@ class MachineWords(unittest.TestCase):
             "stxdw [r10 + 16], r1", "mov64 r1, r10")),
             assembly.replace("stxdw [r10 + 16], r1", "mov64 r1, r10"))
 
+    def test_direct_boolean_stores_require_a_private_terminal_tail(self):
+        from sated.sbpf_returns import direct_boolean_stores
+
+        assembly = ("entrypoint:\n\tmov32 w4, 1\n\tjle r5, r2, .LBB0_2\n"
+                    "# %bb.1:\n\tmov32 w4, 0\n.LBB0_2:\n"
+                    "\tstxdw [r1 + 104], r3\n\tstxdw [r1 + 120], r4\n"
+                    "\tstdw [r1 + 96], 1\n\tmov64 r0, 0\n\texit\n.Lfunc_end0:\n")
+        optimized = direct_boolean_stores(assembly)
+        self.assertNotIn("mov32 w4", optimized)
+        self.assertNotIn("stxdw [r1 + 120], r4", optimized)
+        self.assertIn("stdw [r1 + 120], 0\n\tja .LBB0_2", optimized)
+        self.assertIn(".Lsated_bool_1:\n\tstdw [r1 + 120], 1", optimized)
+        self.assertEqual(direct_boolean_stores(assembly.replace(
+            ".Lfunc_end0:", ".LBB0_20:\n\tmov64 r0, 7\n.Lfunc_end0:")),
+            optimized.replace(".Lfunc_end0:",
+                              ".LBB0_20:\n\tmov64 r0, 7\n.Lfunc_end0:"))
+        shared = assembly.replace("entrypoint:\n", "entrypoint:\n\tja .LBB0_2\n")
+        branching = assembly.replace("\tstdw [r1 + 96], 1", "\tjne r6, 0, .LBB0_3")
+        self.assertEqual(direct_boolean_stores(shared), shared)
+        self.assertEqual(direct_boolean_stores(branching), branching)
+
+    def test_saturating_boolean_stores_split_only_terminal_outputs(self):
+        from sated.sbpf_returns import saturating_boolean_stores
+
+        assembly = ("entrypoint:\n\tmov64 r2, r3\n\tjge r2, r4, +1\n"
+                    "\tmov64 r2, r4\n\tsub64 r2, r4\n"
+                    "\tldxdw r5, [r1 + 40]\n\tmov32 w4, 1\n"
+                    "\tjle r5, r2, .LBB0_2\n\tmov32 w4, 0\n.LBB0_2:\n"
+                    "\tstxdw [r1 + 104], r3\n\tstxdw [r1 + 112], r2\n"
+                    "\tstxdw [r1 + 120], r4\n\tstdw [r1 + 96], 1\n"
+                    "\tmov64 r0, 0\n\texit\n.Lfunc_end0:\n")
+        optimized = saturating_boolean_stores(assembly)
+        self.assertNotIn("mov64 r2, r3", optimized)
+        self.assertNotIn("stxdw [r1 + 120], r4", optimized)
+        self.assertIn("stxdw [r1 + 104], r3\n\tjle r3, r4, .Lsated_sat_zero_1", optimized)
+        self.assertIn("sub64 r3, r4\n\tstxdw [r1 + 112], r3", optimized)
+        self.assertIn(".Lsated_sat_zero_false_1:\n\tstdw [r1 + 120], 0", optimized)
+        shared = assembly.replace("entrypoint:\n", "entrypoint:\n\tja .LBB0_2\n")
+        live = assembly.replace("\tstdw [r1 + 96], 1", "\tadd64 r2, 1")
+        self.assertEqual(saturating_boolean_stores(shared), shared)
+        self.assertEqual(saturating_boolean_stores(live), live)
+
     def test_v2_saturating_sum_pattern(self):
         from sated.checker import load
         from sated.sbpf import emit_sbpf

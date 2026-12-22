@@ -620,6 +620,13 @@ theorem word_saturating_sub (value decrement : Nat) :
     (if decrement < value then value - decrement else 0) = value - decrement := by
   split <;> omega
 
+/-- Selecting an immediate store on each Boolean branch writes the same word
+    that the source-level flag materialization produces. -/
+theorem direct_boolean_store (condition : Bool) :
+    (match condition with | true => (1 : Nat) | false => 0) =
+    Bool.toNat condition := by
+  cases condition <;> rfl
+
 /-- The guarded wrap_add helper and a widened sum reduced modulo 2^64 agree. -/
 theorem guarded_wrap_add (a b : Nat) (ha : a < word) (hb : b < word) :
     (if a > word - 1 - b then a - (word - 1 - b) - 1 else a+b) = (a+b) % word := by
