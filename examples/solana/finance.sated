@@ -169,10 +169,14 @@ fn priority(x:Input)->Output
     requires x.a >= 1u64 && x.a <= 12u64 && x.b <= 16320u64 && x.c <= 16320u64 && x.d <= 16320u64;
     requires x.e <= 64u64 && x.g <= 1400000u64 && x.h <= 67108864u64;
 {
-    let pages = if x.h > 0u64 { (x.h+32767u64)/32768u64 } else { 1u64 };
-    let cost = x.a*720u64+x.b*2400u64+x.c*6690u64+x.d*4800u64+x.e*300u64+min64(x.f,65535u64)/4u64+x.g+pages*8u64;
-    let reward = min64(wrap_add(x.i,2500u64*(x.a+x.b+x.c+x.d)),1099511627775u64);
-    Output(1u64,cost,reward*1000000u64/(cost+1u64),0u64,0u64,0u64)
+    let count = x.a+x.b+x.c+x.d;
+    let raw = wrap_add(x.i,2500u64*count);
+    let numerator = min64(raw,1099511627775u64)*1000000u64;
+    // Charge 2400 per item, then adjust for the three different rates.
+    let weighted = (count+x.d)*2400u64+x.c*4290u64-x.a*1680u64;
+    let pages = max64((x.h+32767u64)/32768u64,1u64);
+    let cost = weighted+x.e*300u64+min64(x.f,65535u64)/4u64+x.g+pages*8u64;
+    Output(1u64,cost,numerator/(cost+1u64),0u64,0u64,0u64)
 }
 fn admission(x:Input)->Output
     requires x.a <= 50000000u64 && x.b <= 50000000u64 && x.c <= 20000000u64;

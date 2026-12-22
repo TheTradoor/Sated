@@ -12,7 +12,7 @@ from .native_wide import WIDE_SCALARS, c_integer
 from .sbpf_dispatch import balanced_cases, bounded_arms, fits_call_budget, small_arm
 from .sbpf_returns import (bounded_word_ranges, branched_boolean_stores,
                            constant_terminal_tails,
-                           direct_boolean_stores, direct_stack_offsets, local_returns,
+                           direct_boolean_stores, direct_stack_offsets, inclusive_clamps, local_returns,
                            preferred_selector_fallbacks,
                            record_result_returns, reuse_dead_add_operand,
                            saturating_boolean_stores)
@@ -539,7 +539,7 @@ def link_sbpf(source, root, work, *, symbol_map=False, version=3, return_limit=0
             assembly = direct_boolean_stores(assembly)
             assembly = branched_boolean_stores(assembly)
             assembly = reuse_dead_add_operand(assembly)
-            assembly = direct_stack_offsets(assembly)
+            assembly = inclusive_clamps(direct_stack_offsets(assembly))
         path.write_text(assembly)
         compile_object = [*cpu, "-c", "program.s", "-o", "program.o"]
     commands = [

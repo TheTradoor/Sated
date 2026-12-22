@@ -100,7 +100,7 @@ static inline uint64_t sated_word_remainder(uint64_t a, uint64_t d) {
 static inline uint64_t sated_quotient_digit(
         uint64_t top, uint64_t next, uint64_t d, uint64_t dh
 #if SATED_SBPF_V2
-        , uint64_t dl
+        , uint64_t dl, uint64_t *rest
 #endif
         ) {
     uint64_t q = top / dh;
@@ -116,7 +116,12 @@ static inline uint64_t sated_quotient_digit(
         // top - q*dh is low(top) + dh. If r >= base, even q*low(d) < r*base.
         q = UINT32_MAX;
         r = (uint32_t)top + dh;
-        if (r > UINT32_MAX) return q;
+        if (r > UINT32_MAX) {
+#if SATED_SBPF_V2
+            if (rest) *rest = (top << 32) + next - q*d;
+#endif
+            return q;
+        }
     } else {
         r = sated_word_remainder(top, dh);
     }
@@ -127,13 +132,31 @@ static inline uint64_t sated_quotient_digit(
         (uint32_t)d;
 #endif
     uint64_t available = (r << 32) | next;
+#if SATED_SBPF_V2
+    // available - trial is the partial dividend minus the estimated q*d,
+    // modulo one word. Each downward correction adds d to the remainder.
+    uint64_t remainder = available - trial;
+#endif
     // Both products fit because q was clamped. Their positive difference
     // is the excess of q*d over the dividend. Subtract ceil(excess / d).
     if (trial > available) {
         uint64_t excess = trial - available;
         --q;
-        if (excess > d) q -= (excess - 1) / d;
+#if SATED_SBPF_V2
+        remainder = d - excess;
+#endif
+        if (excess > d) {
+            uint64_t more = (excess - 1) / d;
+            q -= more;
+#if SATED_SBPF_V2
+            // For positive excess the corrected remainder is d-1-(excess-1)%d.
+            remainder = d - 1 - sated_word_remainder(excess - 1, d);
+#endif
+        }
     }
+#if SATED_SBPF_V2
+    if (rest) *rest = remainder;
+#endif
     return q;
 }
 
@@ -179,18 +202,16 @@ uint64_t sated_div_pair(uint64_t lo, uint64_t hi, uint64_t d) {
         }
     }
     uint64_t next = lo >> 32;
-    uint64_t qh = sated_quotient_digit(hi, next, d, dh
 #if SATED_SBPF_V2
-        , dl
-#endif
-        );
+    uint64_t rest;
+    uint64_t qh = sated_quotient_digit(hi, next, d, dh, dl, &rest);
+    uint64_t ql = sated_quotient_digit(rest, lo & mask, d, dh, dl, 0);
+#else
+    uint64_t qh = sated_quotient_digit(hi, next, d, dh);
     // The high terms cancel. Unsigned wrap gives the exact two-word-digit remainder.
     uint64_t rest = (hi << 32) + next - qh * d;
-    uint64_t ql = sated_quotient_digit(rest, lo & mask, d, dh
-#if SATED_SBPF_V2
-        , dl
+    uint64_t ql = sated_quotient_digit(rest, lo & mask, d, dh);
 #endif
-        );
     return (qh << 32) | ql;
 }
 

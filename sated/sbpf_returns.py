@@ -9,6 +9,19 @@ TERMINAL_INSTRUCTION = re.compile(
     r"mov64 r\d+, (?:-?\d+|r\d+)|exit)")
 
 
+def inclusive_clamps(assembly):
+    """Skip an identity assignment when an unsigned min/max input equals its bound."""
+    pattern = (r"^([ \t]*)j(gt|lt) (r\d+), (-?\d+), (\.LBB\d+_\d+)\n"
+               r"((?:[ \t]*#[^\n]*\n)*[ \t]*mov64 \3, \4\n\5:)$")
+
+    def inclusive(match):
+        indent, comparison, register, bound, label, tail = match.groups()
+        branch = "jge" if comparison == "gt" else "jle"
+        return f"{indent}{branch} {register}, {bound}, {label}\n{tail}"
+
+    return re.sub(pattern, inclusive, assembly, flags=re.MULTILINE)
+
+
 def preferred_selector_fallbacks(assembly):
     """Skip a two-test fallback when its adjacent preferred tag is known."""
     lines = assembly.splitlines(keepends=True)

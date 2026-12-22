@@ -11,6 +11,18 @@ U128 = (1 << 128) - 1
 
 
 class MachineWords(unittest.TestCase):
+    def test_clamps_skip_only_assignment_of_the_compared_bound(self):
+        from sated.sbpf_returns import inclusive_clamps
+
+        body = "\tjgt r4, 1, .LBB0_4\n# %bb.3:\n\tmov64 r4, 1\n.LBB0_4:\n"
+        for before, after in (("jgt", "jge"), ("jlt", "jle")):
+            self.assertEqual(inclusive_clamps(body.replace("jgt", before)),
+                             body.replace("jgt", after))
+        for changed in ("mov64 r5, 1", "mov64 r4, 2", "mov32 w4, 1",
+                        "add64 r0, 1\n\tmov64 r4, 1"):
+            other = body.replace("mov64 r4, 1", changed)
+            self.assertEqual(inclusive_clamps(other), other)
+
     def test_outline_scalar_accepts_only_reachable_word_helpers(self):
         from sated.checker import load
         from sated.sbpf import emit_sbpf
@@ -375,7 +387,8 @@ class MachineWords(unittest.TestCase):
                       "        uint64_t lo, uint64_t hi, uint64_t d, uint64_t dl)",
                       WIDE_DIVISION)
         self.assertIn("uint64_t dl = (uint32_t)d;", WIDE_DIVISION)
-        self.assertEqual(WIDE_DIVISION.count(", dl\n#endif\n        );"), 2)
+        self.assertIn("sated_quotient_digit(hi, next, d, dh, dl, &rest)", WIDE_DIVISION)
+        self.assertIn("sated_quotient_digit(rest, lo & mask, d, dh, dl, 0)", WIDE_DIVISION)
         self.assertIn("#else\n        (uint32_t)d;\n#endif", WIDE_DIVISION)
 
     def test_budget_elision_counts_folds_and_eager_calls(self):
