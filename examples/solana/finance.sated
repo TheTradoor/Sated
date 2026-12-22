@@ -137,8 +137,7 @@ fn rent(x:Input)->Output
 }
 // The reference specifies word wrapping before division and before the 40-bit cap.
 fn wrap_add(a:u64,b:u64)->u64 {
-    let room = 18446744073709551615u64-b;
-    if a > room { a-room-1u64 } else { a+b }
+    ((a.u128 + b.u128) % 18446744073709551616u128).u64
 }
 fn compute_budget(x:Input)->Output
     requires x.a <= 1u64 && x.b <= 4294967295u64 && x.c <= 4294967295u64;

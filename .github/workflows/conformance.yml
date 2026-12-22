@@ -95,7 +95,7 @@ jobs:
           RUSTUP_TOOLCHAIN: 1.100.1
         run: |
           bash tools/test_sbpf.sh .sbpf-ci/rootbit .sbpf-ci/oracle "$RUNNER_TEMP/platform-tools" "$RUNNER_TEMP/finance"
-          echo "68e43c93848710e25bf391f7997628fdd2bde2a476f12e0cfff5765d27696886  $RUNNER_TEMP/finance/bin/c/full.so" | sha256sum -c -
+          echo "7b7a542bc880d2ff3c4224e1639b2146448c3469ea528fd7c2122375270b5237  $RUNNER_TEMP/finance/bin/c/full.so" | sha256sum -c -
           python tools/replay_finance_holdouts.py .sbpf-ci/rootbit .sbpf-ci/oracle "$RUNNER_TEMP/finance/bin" "$RUNNER_TEMP/finance/holdouts"
       - name: Save binaries, paired measurements and report
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

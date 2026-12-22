@@ -127,7 +127,7 @@ def abi_fields(functions, ty, at):
     raise SatedError("sBPF ABI expects u64, u128 or flat records of these integers", at)
 
 
-def emit_sbpf(functions, entry, *, version=3):
+def emit_sbpf(functions, entry, *, version=3, first_tag=None):
     inputs = [abi_fields(functions, ty, token) for token, ty in entry.params]
     outputs = abi_fields(functions, entry.returns, entry.name)
     reachable = {}
@@ -231,6 +231,8 @@ def emit_sbpf(functions, entry, *, version=3):
             if word and rhs.ty == "u64":
                 condition = f"{word} == UINT64_C({int(rhs.at.text.partition('u')[0])})"
     plan = bounded_arms(entry, word_at)
+    if first_tag is not None and (plan is None or first_tag not in plan[2]):
+        raise SatedError("--first-tag requires a tag in the bounded dispatch range", entry.name)
     # A Solana loader serializes flags as 0/1. A packed test of duplicate
     # marker and writable byte costs less in a large bounded dispatcher.
     metadata = ("(buf[1] & UINT64_C(0x00ff00ff)) != UINT64_C(0x000100ff)" if plan else
@@ -242,6 +244,8 @@ def emit_sbpf(functions, entry, *, version=3):
     if plan:
         parts.insert(0, "#define SATED_SHARED_RATIOS 1")
         word, hot, arms = plan
+        if first_tag is not None:
+            hot = first_tag
         names = {}
         cold = []
         for tag, arm in arms.items():
@@ -297,11 +301,11 @@ def link_sbpf(source, root, work, *, symbol_map=False, version=3):
         shutil.copyfile(work / "full.so", work / "program.so")
 
 
-def build_sbpf(functions, entry, output, platform, *, version=3):
+def build_sbpf(functions, entry, output, platform, *, version=3, first_tag=None):
     if any(output.resolve() == source or (output.exists() and output.samefile(source))
            for source in functions.sources):
         raise SatedError("choose an output different from the source file")
-    source = emit_sbpf(functions, entry, version=version)
+    source = emit_sbpf(functions, entry, version=version, first_tag=first_tag)
     root = Path(platform or os.environ.get("SATED_PLATFORM_TOOLS", "")).resolve()
     with tempfile.TemporaryDirectory(prefix=".sated-sbpf-", dir=output.parent) as tmp:
         work = Path(tmp).resolve()

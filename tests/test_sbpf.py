@@ -103,6 +103,7 @@ class MachineWords(unittest.TestCase):
         out = self.work / "program.so"
         out.write_bytes(b"existing")
         opts = ("--target", "sbpf", "--platform-tools", self.work)
+        self.assertIn("bounded dispatch range", self.cli("build", self.file, "id", *opts, "--first-tag", "9", "-o", out, code=2))
         self.assertIn("ABI expects", self.cli("build", self.file, "bad", *opts, "-o", out, code=2))
         self.assertIn("platform-tools", self.cli("build", self.file, "id", *opts, "-o", out, code=2))
         self.assertEqual(out.read_bytes(), b"existing")
