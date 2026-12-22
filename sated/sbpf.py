@@ -12,7 +12,8 @@ from .native_wide import WIDE_SCALARS
 from .sbpf_dispatch import balanced_cases, bounded_arms, fits_call_budget, small_arm
 from .sbpf_returns import (bounded_word_ranges, constant_terminal_tails,
                            direct_boolean_stores, direct_stack_offsets, local_returns,
-                           saturating_boolean_stores)
+                           preferred_selector_fallbacks,
+                           record_result_returns, saturating_boolean_stores)
 from .sbpf_division import WIDE_DIVISION
 from .runtime import CALL_BUDGET
 from .syntax import MAX_INTEGER, SatedError
@@ -197,7 +198,7 @@ def abi_fields(functions, ty, at):
     raise SatedError("sBPF ABI expects u64, u128 or flat records of these integers", at)
 
 
-def emit_sbpf(functions, entry, *, version=3, first_tag=None, leaf_tag=None):
+def emit_sbpf(functions, entry, *, version=3, first_tag=None, leaf_tag=None, subtree_tags=()):
     inputs = [abi_fields(functions, ty, token) for token, ty in entry.params]
     outputs = abi_fields(functions, entry.returns, entry.name)
     reachable = {}
@@ -305,6 +306,10 @@ def emit_sbpf(functions, entry, *, version=3, first_tag=None, leaf_tag=None):
         raise SatedError("--first-tag requires a tag in the bounded dispatch range", entry.name)
     if leaf_tag is not None and (plan is None or leaf_tag not in plan[2]):
         raise SatedError("--leaf-tag requires a non-leading tag in the bounded dispatch range", entry.name)
+    if len(set(subtree_tags)) != len(subtree_tags):
+        raise SatedError("--subtree-tag values must be distinct", entry.name)
+    if subtree_tags and (plan is None or any(tag not in plan[2] for tag in subtree_tags)):
+        raise SatedError("--subtree-tag requires a non-leading tag in the bounded dispatch range", entry.name)
     # A Solana loader serializes flags as 0/1. A packed test of duplicate
     # marker and writable byte costs less in a large bounded dispatcher.
     metadata = ("(buf[1] & UINT64_C(0x00ff00ff)) != UINT64_C(0x000100ff)" if plan else
@@ -320,6 +325,8 @@ def emit_sbpf(functions, entry, *, version=3, first_tag=None, leaf_tag=None):
             hot = first_tag
         if leaf_tag == hot:
             raise SatedError("--leaf-tag must differ from the leading dispatch tag", entry.name)
+        if hot in subtree_tags:
+            raise SatedError("--subtree-tag must differ from the leading dispatch tag", entry.name)
         names = {}
         cold = []
         for tag, arm in arms.items():
@@ -332,7 +339,8 @@ def emit_sbpf(functions, entry, *, version=3, first_tag=None, leaf_tag=None):
                 cold.append((tag, names[key]))
         root_pivot = (min(arms) + max(arms) + 1) // 2 if version == 2 else None
         parts.append("static __attribute__((always_inline)) inline uint64_t sated_dispatch_rest(uint64_t *buf) {\n  "
-                     + balanced_cases(word, cold, hot, leaf_tag=leaf_tag, root_pivot=root_pivot) + "\n}")
+                     + balanced_cases(word, cold, hot, leaf_tag=leaf_tag,
+                                      root_pivot=root_pivot, subtree_tags=tuple(subtree_tags)) + "\n}")
         lines.append(f"  if ({word} == UINT64_C({hot})) return {names[id(arms[hot])]}(buf);")
         lines.append("  return sated_dispatch_rest(buf);")
     elif condition:
@@ -374,6 +382,8 @@ def link_sbpf(source, root, work, *, symbol_map=False, version=3, return_limit=0
         path = work / "program.s"
         assembly = local_returns(path.read_text(), return_limit)
         if version == 2:
+            assembly = preferred_selector_fallbacks(assembly)
+            assembly = record_result_returns(assembly)
             assembly = constant_terminal_tails(assembly)
             assembly = bounded_word_ranges(assembly)
             assembly = saturating_boolean_stores(assembly)
@@ -399,11 +409,13 @@ def link_sbpf(source, root, work, *, symbol_map=False, version=3, return_limit=0
         shutil.copyfile(work / "full.so", work / "program.so")
 
 
-def build_sbpf(functions, entry, output, platform, *, version=3, first_tag=None, leaf_tag=None, return_limit=0):
+def build_sbpf(functions, entry, output, platform, *, version=3, first_tag=None,
+               leaf_tag=None, subtree_tags=(), return_limit=0):
     if any(output.resolve() == source or (output.exists() and output.samefile(source))
            for source in functions.sources):
         raise SatedError("choose an output different from the source file")
-    source = emit_sbpf(functions, entry, version=version, first_tag=first_tag, leaf_tag=leaf_tag)
+    source = emit_sbpf(functions, entry, version=version, first_tag=first_tag,
+                       leaf_tag=leaf_tag, subtree_tags=subtree_tags)
     root = Path(platform or os.environ.get("SATED_PLATFORM_TOOLS", "")).resolve()
     with tempfile.TemporaryDirectory(prefix=".sated-sbpf-", dir=output.parent) as tmp:
         work = Path(tmp).resolve()

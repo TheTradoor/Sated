@@ -65,6 +65,30 @@ class MachineWords(unittest.TestCase):
         self.assertEqual(direct_boolean_stores(shared), shared)
         self.assertEqual(direct_boolean_stores(branching), branching)
 
+    def test_preferred_selector_skips_its_adjacent_fallback(self):
+        from sated.sbpf_returns import preferred_selector_fallbacks
+
+        assembly = ("entrypoint:\n\tjne r2, 1, .LBB0_2\n\tmov64 r0, 1\n"
+                    ".LBB0_2:\n\tjgt r2, 2, .LBB0_4\n\tjne r2, 2, .LBB0_9\n"
+                    "\tmov64 r0, 2\n.LBB0_4:\n\texit\n.LBB0_9:\n\tmov64 r0, 9\n")
+        optimized = preferred_selector_fallbacks(assembly)
+        self.assertIn(".LBB0_2:\n\tjeq r2, 2, +2\n\tjgt r2, 2", optimized)
+        shared = assembly.replace("entrypoint:\n", "entrypoint:\n\tja .LBB0_2\n")
+        self.assertEqual(preferred_selector_fallbacks(shared), shared)
+
+    def test_record_result_return_requires_the_complete_private_tail(self):
+        from sated.sbpf_returns import record_result_returns
+
+        assembly = ("entrypoint:\n\tstxdw [r8 + 112], r9\n\tja .LBB0_2\n"
+                    ".LBB0_2:\n\tstxdw [r8 + 104], r7\n\tstdw [r8 + 136], 0\n"
+                    "\tstdw [r8 + 128], 0\n\tstdw [r8 + 120], 0\n"
+                    "\tstdw [r8 + 96], 1\n\tmov64 r0, 0\n\texit\n")
+        optimized = record_result_returns(assembly)
+        self.assertNotIn("\tja .LBB0_2", optimized)
+        self.assertEqual(optimized.count("stxdw [r8 + 104], r7"), 2)
+        other = assembly.replace("stdw [r8 + 120], 0", "stdw [r7 + 120], 0")
+        self.assertEqual(record_result_returns(other), other)
+
     def test_saturating_boolean_stores_split_only_terminal_outputs(self):
         from sated.sbpf_returns import saturating_boolean_stores
 
@@ -102,6 +126,20 @@ class MachineWords(unittest.TestCase):
         self.assertIn("sated_word_saturating_add(v_a, v_b)", optimized)
         self.assertNotIn("sated_word_saturating_add(v_a, v_b)", ordinary)
         self.assertIn("sated_word_add_carry(v_a, v_b", ordinary)
+
+    def test_subtree_tag_is_local_to_one_small_subtree(self):
+        from sated.sbpf_dispatch import balanced_cases
+
+        cases = [(tag, f"arm_{tag}") for tag in range(1, 9)] + [
+            (tag, f"arm_{tag}") for tag in range(10, 15)]
+        source = balanced_cases("v_tag", cases, 9, root_pivot=8, subtree_tags=(1, 2))
+        self.assertEqual(source.count("v_tag == UINT64_C(1)"), 1)
+        self.assertEqual(source.count("v_tag == UINT64_C(2)"), 1)
+        lower, upper = source.split("} else {", 1)
+        self.assertIn("v_tag == UINT64_C(1)", lower)
+        self.assertIn("v_tag == UINT64_C(2)", lower)
+        self.assertNotIn("v_tag == UINT64_C(1)", upper)
+        self.assertNotIn("v_tag == UINT64_C(2)", upper)
 
     def test_v2_saturating_subtraction_pattern(self):
         from sated.checker import load

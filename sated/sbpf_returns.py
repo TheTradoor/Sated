@@ -9,6 +9,46 @@ TERMINAL_INSTRUCTION = re.compile(
     r"mov64 r\d+, (?:-?\d+|r\d+)|exit)")
 
 
+def preferred_selector_fallbacks(assembly):
+    """Skip a two-test fallback when its adjacent preferred tag is known."""
+    lines = assembly.splitlines(keepends=True)
+    labels = {line.strip().removesuffix(":"): i for i, line in enumerate(lines)
+              if LABEL.fullmatch(line.strip().removesuffix(":"))}
+    references = {label: len(re.findall(
+        rf"(?<![A-Za-z0-9_]){re.escape(label)}(?![A-Za-z0-9_])", assembly)) - 1
+        for label in labels}
+    for line in lines:
+        preferred = re.fullmatch(
+            r"\s*jne (r\d+), (\d+), (\.LBB\d+_\d+)\s*", line)
+        if not preferred or references.get(preferred.group(3)) != 1:
+            continue
+        target = labels[preferred.group(3)]
+        following = []
+        for index in range(target + 1, len(lines)):
+            stripped = lines[index].strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            if stripped.endswith(":"):
+                break
+            following.append(index)
+            if len(following) == 2:
+                break
+        if len(following) != 2:
+            continue
+        high = re.fullmatch(r"(\s*)jgt (r\d+), (\d+), (\.LBB\d+_\d+)\s*",
+                            lines[following[0]])
+        reject = re.fullmatch(r"\s*jne (r\d+), (\d+), (\.LBB\d+_\d+)\s*",
+                              lines[following[1]])
+        second = int(preferred.group(2)) + 1
+        if (not high or not reject or high.group(2) != preferred.group(1)
+                or reject.group(1) != preferred.group(1)
+                or int(high.group(3)) != second or int(reject.group(2)) != second):
+            continue
+        indent = high.group(1)
+        lines[target] += f"{indent}jeq {preferred.group(1)}, {second}, +2\n"
+    return "".join(lines)
+
+
 def direct_boolean_stores(assembly):
     """Store terminal Boolean results on their branches without a value register."""
     while True:
@@ -297,6 +337,48 @@ def local_returns(assembly, limit):
         if not changed:
             return updated
         assembly = updated
+
+
+def record_result_returns(assembly):
+    """Copy a complete six-word result tail after its final dynamic store."""
+    lines = assembly.splitlines(keepends=True)
+    labels = {line.strip().removesuffix(":"): i for i, line in enumerate(lines)
+              if LABEL.fullmatch(line.strip().removesuffix(":"))}
+    replacements = {}
+    for index in range(1, len(lines)):
+        jump = re.fullmatch(r"\s*ja (\.LBB\d+_\d+)\s*", lines[index])
+        prior = re.fullmatch(r"\s*stxdw \[(r\d+) \+ -?\d+\], r\d+\s*", lines[index - 1])
+        if not jump or not prior:
+            continue
+        target = labels.get(jump.group(1))
+        if target is None or target <= index:
+            continue
+        tail = []
+        for line in lines[target + 1:]:
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            if stripped.endswith(":") or not TERMINAL_INSTRUCTION.fullmatch(stripped):
+                tail = []
+                break
+            tail.append(line)
+            if stripped == "exit" or len(tail) > 7:
+                break
+        if len(tail) != 7 or tail[-2].strip() != "mov64 r0, 0" or tail[-1].strip() != "exit":
+            continue
+        stores = [re.fullmatch(r"\s*st(?:x)?dw \[(r\d+) \+ -?\d+\], (?:-?\d+|r\d+)\s*", line)
+                  for line in tail[:-2]]
+        if (not all(stores) or stores[0].group(1) != prior.group(1)
+                or len({store.group(1) for store in stores}) != 1
+                or sum("stdw" in line and "stxdw" not in line for line in tail[:-2]) != 4):
+            continue
+        replacements[index] = tail
+    if not replacements:
+        return assembly
+    out = []
+    for index, line in enumerate(lines):
+        out.extend(replacements.get(index, [line]))
+    return "".join(out)
 
 
 def direct_stack_offsets(assembly):
