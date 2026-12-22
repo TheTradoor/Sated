@@ -20,6 +20,13 @@ def cases(candidate, oracle):
             yield (2, paid, raised, 1, top, 0, 0, 0, 0, 0)
     for paid, raised, used in ((0, 0, 0), (2, 1, 1), (1, 1, 2)):
         yield (2, paid, raised, used, top, 0, 0, 0, 0, 0)
+    # Compute-budget modes, including saturation and both independent u32 guards.
+    max32 = (1 << 32) - 1
+    for mode in (0, 1):
+        for units, loaded in ((max32, max32), (max32 + 1, max32), (max32, max32 + 1)):
+            yield (12, mode, units, loaded, 32768, top, 1, 0, 0, 0)
+        for price in (13176245766935, 13176245766936, top - 5000, top - 4999):
+            yield (12, mode, 1400000, 1, 262144, price, 1, 0, 0, 0)
     for balance in (0, 1, top):
         v = [10, balance, 0, 0, 0, balance, 0, 0, 0, top]
         yield tuple(v)

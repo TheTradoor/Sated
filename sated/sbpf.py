@@ -261,8 +261,9 @@ def emit_sbpf(functions, entry, *, version=3, first_tag=None, leaf_tag=None):
                 emit_path(names[key], arm, "always_inline" if inline else "noinline,minsize", admitted=True)
             if tag != hot:
                 cold.append((tag, names[key]))
+        root_pivot = (min(arms) + max(arms) + 1) // 2 if version == 2 else None
         parts.append("static __attribute__((always_inline)) inline uint64_t sated_dispatch_rest(uint64_t *buf) {\n  "
-                     + balanced_cases(word, cold, hot, leaf_tag=leaf_tag) + "\n}")
+                     + balanced_cases(word, cold, hot, leaf_tag=leaf_tag, root_pivot=root_pivot) + "\n}")
         lines.append(f"  if ({word} == UINT64_C({hot})) return {names[id(arms[hot])]}(buf);")
         lines.append("  return sated_dispatch_rest(buf);")
     elif condition:
@@ -290,6 +291,9 @@ def link_sbpf(source, root, work, *, symbol_map=False, version=3, return_limit=0
     cpu = [clang, "-target", target, f"-mcpu=v{version}"]
     compile_flags = [*cpu, "-O2", "-ffreestanding", "-fno-builtin", "-fno-jump-tables",
                      "-ffunction-sections", "-fdata-sections"]
+    if version == 2:
+        # Keep mode-specific work on its branch in the register-limited v2 target.
+        compile_flags.extend(["-mllvm", "-simplifycfg-hoist-common=false"])
     compile_object = [*compile_flags, "-c", "program.c", "-o", "program.o"]
     if return_limit:
         compile_asm = [*compile_flags, "-S", "program.c", "-o", "program.s"]
