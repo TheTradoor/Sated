@@ -11,6 +11,18 @@ U128 = (1 << 128) - 1
 
 
 class MachineWords(unittest.TestCase):
+    def test_local_return_limits_and_branch_targets(self):
+        from sated.sbpf_returns import local_returns
+
+        assembly = ("\tjne r1, 0, .LBB0_2\n\tja .LBB0_2\n.LBB0_2:\n"
+                    "\tstdw [r1 + 8], 0\n.LBB0_3:\n\tmov64 r0, 0\n\texit\n")
+        self.assertEqual(local_returns(assembly, 2), assembly)
+        self.assertEqual(local_returns(assembly, 4),
+                         assembly.replace("\tja .LBB0_2\n", "\tstdw [r1 + 8], 0\n\tmov64 r0, 0\n\texit\n"))
+        for line in ("call helper", "ja .LBB0_8", ".section .text.other", "ldxdw r0, [r1 + 8]"):
+            other = assembly.replace("stdw [r1 + 8], 0", line)
+            self.assertEqual(local_returns(other, 8), other)
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

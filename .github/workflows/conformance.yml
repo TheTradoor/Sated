@@ -95,7 +95,7 @@ jobs:
           RUSTUP_TOOLCHAIN: 1.100.1
         run: |
           bash tools/test_sbpf.sh .sbpf-ci/rootbit .sbpf-ci/oracle "$RUNNER_TEMP/platform-tools" "$RUNNER_TEMP/finance"
-          echo "7b7a542bc880d2ff3c4224e1639b2146448c3469ea528fd7c2122375270b5237  $RUNNER_TEMP/finance/bin/c/full.so" | sha256sum -c -
+          echo "e1248972a7dff338d22324b47c2c81b26df31d3bfac6cbeef873fe9c8ab325bb  $RUNNER_TEMP/finance/bin/c/full.so" | sha256sum -c -
           python tools/replay_finance_holdouts.py .sbpf-ci/rootbit .sbpf-ci/oracle "$RUNNER_TEMP/finance/bin" "$RUNNER_TEMP/finance/holdouts"
       - name: Save binaries, paired measurements and report
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -161,14 +161,6 @@ jobs:
         with:
           name: paired-rootbit35-sbpf-v2
           path: ${{ runner.temp }}/range35-v2/
-          if-no-files-found: error
-
-      - name: Measure rent transitions on both verified corpora
-        run: python tools/replay_rent.py "$RUNNER_TEMP/platform-tools" "$RUNNER_TEMP/range35-v2" "$RUNNER_TEMP/finance/target/release" "$RUNNER_TEMP/finance/edges.csv" "$RUNNER_TEMP/rent"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: rent-replays
-          path: ${{ runner.temp }}/rent/
           if-no-files-found: error
 
   evm:

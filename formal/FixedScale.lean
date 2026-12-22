@@ -596,4 +596,24 @@ theorem bounded_rate_shift (rate factor : Nat) (hr : rate ≤ 4294967295)
   · apply Nat.lt_of_le_of_lt (Nat.mul_le_mul hr (show factor ≤ 2 by omega))
     decide
 
+/-- Testing the rent thresholds for equality preserves eligibility, even at rate zero. -/
+theorem rent_eligibility (oldSize newSize rate oldBalance newBalance : Nat) :
+    (newBalance = 0 ∨ newBalance ≥ (128 + newSize) * rate ∨
+      (oldSize = newSize ∧ newBalance ≤ oldBalance ∧ oldBalance < (128 + oldSize) * rate)) ↔
+    (newBalance ≥ (128 + newSize) * rate ∨ newBalance = 0 ∨
+      ((128 + oldSize) * rate = (128 + newSize) * rate ∧ newBalance ≤ oldBalance ∧
+       oldBalance < (128 + oldSize) * rate)) := by
+  cases rate with
+  | zero => simp
+  | succ r =>
+    have eq : (128 + oldSize) * (r + 1) = (128 + newSize) * (r + 1) ↔ oldSize = newSize := by
+      constructor
+      · intro h
+        have := Nat.eq_of_mul_eq_mul_right (Nat.zero_lt_succ r) h
+        omega
+      · intro h
+        rw [h]
+    rw [eq]
+    omega
+
 end Sated.FixedScale

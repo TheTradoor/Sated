@@ -13,10 +13,11 @@ mkdir "$out"
 mkdir -p "$out/bin/sated" "$out/bin/rootbit" "$out/wide"
 cp "$reference/full.csv" "$out/"
 cp "$reference/bin/rootbit/full.so" "$out/bin/rootbit/"
-python -m sated build examples/solana/finance.sated dispatch --target sbpf-v2 --first-tag 9 -o "$out/bin/sated/full.so"
+python -m sated build examples/solana/finance.sated dispatch --target sbpf-v2 --first-tag 9 --leaf-tag 11 --return-limit 2 -o "$out/bin/sated/full.so"
+echo "3588850146cfd8c2ddee91f5adcc668bc718531b454865a2630b133ff372594d  $out/bin/sated/full.so" | sha256sum -c -
 (cd "$out" && "$runner/decisions" --full rootbit >rootbit.csv && "$runner/decisions" --full sated >sated.csv)
 cmp "$out/rootbit.csv" "$reference/rootbit.csv"
-python tools/score_rootbit35.py "$out" --require-overall --require-wins 3 4 5 6 7 9
+python tools/score_rootbit35.py "$out" --require-overall --require-wins 3 4 5 6 7 9 11
 python tools/profile_fee_range35.py "$out"
 "$runner/sated_accounts" "$out/bin/sated/full.so" "$edges"
 python -m sated build examples/solana/finance.sated wrap_add --target sbpf-v2 -o "$out/wide/wrap_add.so"
@@ -38,5 +39,5 @@ cp "$out/bin/rootbit/full.so" "$holdout/bin/rootbit/"
 cp "$out/bin/sated/full.so" "$holdout/bin/sated/"
 python "$rootbit/compare/full.py" "$oracle" --joint 3763404382 > "$holdout/full.csv"
 (cd "$holdout" && "$runner/decisions" --full rootbit >rootbit.csv && "$runner/decisions" --full sated >sated.csv)
-python tools/score_rootbit35.py "$holdout" --require-overall --require-wins 3 4 5 6 7 9
+python tools/score_rootbit35.py "$holdout" --require-overall --require-wins 3 4 5 6 7 9 11
 (cd "$holdout" && sha256sum full.csv rootbit.csv sated.csv bin/*/full.so >hashes.txt)
