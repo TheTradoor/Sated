@@ -10,7 +10,8 @@ from .native import Emitter
 from .native_values import c_symbol, ctype, declarations
 from .native_wide import WIDE_SCALARS
 from .sbpf_dispatch import balanced_cases, bounded_arms, fits_call_budget, small_arm
-from .sbpf_returns import constant_terminal_tails, direct_stack_offsets, local_returns
+from .sbpf_returns import (bounded_word_ranges, constant_terminal_tails,
+                           direct_stack_offsets, local_returns)
 from .sbpf_division import WIDE_DIVISION
 from .runtime import CALL_BUDGET
 from .syntax import MAX_INTEGER, SatedError
@@ -109,6 +110,37 @@ def word_saturating_operands(node):
     return value, increment
 
 
+def word_saturating_sub_operands(node):
+    """Match if b < a then a-b else 0 for stable unsigned words."""
+    def stable_word(value):
+        if value.kind == "name":
+            return ("name", value.at.text)
+        if value.kind == "field":
+            owner = stable_word(value.children[0])
+            return (None if owner is None or value.ty != "u64"
+                    else ("field", value.at.text, owner))
+        return None
+
+    if node.kind != "if" or node.ty != "u64":
+        return None
+    condition, difference, zero = node.children
+    if condition.kind != "binary" or condition.at.text != "<":
+        return None
+    decrement, value = condition.children
+    value_key, decrement_key = stable_word(value), stable_word(decrement)
+    if (value.ty != "u64" or decrement.ty != "u64"
+            or value_key is None or decrement_key is None):
+        return None
+    if difference.kind != "binary" or difference.at.text != "-":
+        return None
+    left, right = difference.children
+    if stable_word(left) != value_key or stable_word(right) != decrement_key:
+        return None
+    if zero.kind != "literal" or int(zero.at.text.partition("u")[0]) != 0:
+        return None
+    return value, decrement
+
+
 class SbpfEmitter(Emitter):
     def expr(self, node):
         if node.kind == "binary" and node.ty == "u64" and node.at.text == "*":
@@ -136,6 +168,10 @@ class SbpfEmitter(Emitter):
 
 class SbpfV2Emitter(SbpfEmitter):
     def expr(self, node):
+        saturated_sub = word_saturating_sub_operands(node)
+        if saturated_sub is not None:
+            value, decrement = (self.expr(child) for child in saturated_sub)
+            return self.temp(f"sated_word_saturating_sub({value}, {decrement})", "u64")
         saturated = word_saturating_operands(node)
         if saturated is not None:
             left, right = (self.expr(child) for child in saturated)
@@ -338,6 +374,7 @@ def link_sbpf(source, root, work, *, symbol_map=False, version=3, return_limit=0
         assembly = local_returns(path.read_text(), return_limit)
         if version == 2:
             assembly = constant_terminal_tails(assembly)
+            assembly = bounded_word_ranges(assembly)
             assembly = direct_stack_offsets(assembly)
         path.write_text(assembly)
         compile_object = [*cpu, "-c", "program.s", "-o", "program.o"]

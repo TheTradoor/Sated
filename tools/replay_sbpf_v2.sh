@@ -13,7 +13,7 @@ mkdir "$out"
 mkdir -p "$out/bin/sated" "$out/bin/rootbit" "$out/wide"
 cp "$reference/full.csv" "$out/"
 cp "$reference/bin/rootbit/full.so" "$out/bin/rootbit/"
-python -m sated build examples/solana/finance.sated dispatch --target sbpf-v2 --first-tag 9 --leaf-tag 11 --return-limit 2 -o "$out/bin/sated/full.so"
+python -m sated build examples/solana/finance.sated dispatch --target sbpf-v2 --first-tag 9 --leaf-tag 11 --return-limit 5 -o "$out/bin/sated/full.so"
 sha256sum "$out/bin/sated/full.so"
 echo "3196976d4d587d97c8599aae91b35157d0941717b1ecdebffd0d1d7f86807be7  $out/bin/sated/full.so" | sha256sum -c -
 (cd "$out" && "$runner/decisions" --full rootbit >rootbit.csv && "$runner/decisions" --full sated >sated.csv)

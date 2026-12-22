@@ -9,32 +9,125 @@ TERMINAL_INSTRUCTION = re.compile(
     r"mov64 r\d+, (?:-?\d+|r\d+)|exit)")
 
 
-def local_returns(assembly, limit):
-    """Replace only unconditional jumps, leaving the original targets intact."""
+def bounded_word_ranges(assembly):
+    """Use direct unsigned bounds and remove a now-redundant pointer save."""
     lines = assembly.splitlines(keepends=True)
-    tails = {}
-    tail = []
-    for line in reversed(lines):
-        instruction = line.strip()
-        if instruction == "exit":
-            tail = [line]
-        elif instruction.endswith(":") and LABEL.fullmatch(instruction[:-1]):
-            if tail:
-                tails[instruction[:-1]] = tail
-        elif not instruction or instruction.startswith("#"):
+    labels = {line.strip().removesuffix(":"): i for i, line in enumerate(lines)
+              if line.strip().endswith(":")}
+
+    def dead_after(index, register):
+        for line in lines[index + 1:]:
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            if re.search(rf"\b{register}\b", stripped):
+                return bool(re.match(
+                    rf"(?:mov64|mov32|ldxdw|ldxw|ldxh|ldxb) {register},", stripped))
+            if stripped.endswith(":") or FUNCTION_END.fullmatch(stripped):
+                return False
+        return True
+
+    def rejected_without(label, register):
+        target = labels.get(label)
+        if target is None:
+            return False
+        for line in lines[target + 1:]:
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            if re.search(rf"\b{register}\b", stripped):
+                return False
+            if stripped == "exit":
+                return True
+            if stripped.endswith(":") or FUNCTION_END.fullmatch(stripped):
+                return False
+        return False
+
+    rewritten = []
+    index = 0
+    while index < len(lines):
+        if index + 2 < len(lines):
+            move = re.fullmatch(r"(\s*)mov64 (r\d+), (r\d+)\s*", lines[index])
+            add = re.fullmatch(r"\s*add64 (r\d+), (-\d+)\s*", lines[index + 1])
+            jump = re.fullmatch(r"\s*jlt (r\d+), (-\d+), (\.LBB\d+_\d+)\s*", lines[index + 2])
+            if move and add and jump and move.group(2) == add.group(1) == jump.group(1):
+                upper = -int(jump.group(2))
+                scratch = move.group(2)
+                if (int(add.group(2)) == -(upper + 1) and 0 < upper < (1 << 31)
+                        and dead_after(index + 2, scratch)
+                        and rejected_without(jump.group(3), scratch)):
+                    ending = "\n" if lines[index + 2].endswith("\n") else ""
+                    rewritten.append(f"{move.group(1)}jlt {move.group(3)}, 1, {jump.group(3)}\n")
+                    rewritten.append(f"{move.group(1)}jgt {move.group(3)}, {upper}, {jump.group(3)}{ending}")
+                    index += 3
+                    continue
+        rewritten.append(lines[index])
+        index += 1
+
+    # Clang can save the account pointer solely because it used that register
+    # as the range scratch above. Once the direct guard removes that clobber,
+    # discard the round trip when the saved register is immediately reloaded.
+    instructions = [i for i, line in enumerate(rewritten)
+                    if line.strip() and not line.lstrip().startswith("#")
+                    and not line.strip().endswith(":")]
+    remove = set()
+    for offset in range(len(instructions) - 5):
+        slots = instructions[offset:offset + 6]
+        if any(rewritten[i].strip().endswith(":")
+               and not rewritten[i].lstrip().startswith("#")
+               for i in range(slots[0] + 1, slots[-1])):
             continue
-        elif tail and len(tail) < limit and COPYABLE.fullmatch(instruction):
-            tail = [line, *tail]
-        else:
-            tail = []
-    out = []
-    for line in lines:
-        op = line.strip().split()
-        if len(op) == 2 and op[0] == "ja" and op[1] in tails:
-            out.extend(tails[op[1]])
-        else:
-            out.append(line)
-    return "".join(out)
+        save = re.fullmatch(r"\s*mov64 (r\d+), (r\d+)\s*", rewritten[slots[0]])
+        load_range = re.fullmatch(r"\s*ldxdw (r\d+), \[(r\d+) \+ -?\d+\]\s*", rewritten[slots[1]])
+        low = re.fullmatch(r"\s*jlt (r\d+), 1, (\.LBB\d+_\d+)\s*", rewritten[slots[2]])
+        high = re.fullmatch(r"\s*jgt (r\d+), \d+, (\.LBB\d+_\d+)\s*", rewritten[slots[3]])
+        restore = re.fullmatch(r"\s*mov64 (r\d+), (r\d+)\s*", rewritten[slots[4]])
+        reload = re.fullmatch(r"\s*ldxdw (r\d+), \[(r\d+) \+ -?\d+\]\s*", rewritten[slots[5]])
+        if not all((save, load_range, low, high, restore, reload)):
+            continue
+        saved, pointer = save.group(1), save.group(2)
+        ranged = load_range.group(1)
+        if (saved != pointer and load_range.group(2) == pointer
+                and low.group(1) == high.group(1) == ranged
+                and low.group(2) == high.group(2)
+                and restore.group(1) == pointer and restore.group(2) == saved
+                and reload.group(1) == saved and reload.group(2) == pointer):
+            remove.update((slots[0], slots[4]))
+    return "".join(line for i, line in enumerate(rewritten) if i not in remove)
+
+
+def local_returns(assembly, limit):
+    """Replace unconditional jumps, including tails exposed by an earlier copy."""
+    while True:
+        lines = assembly.splitlines(keepends=True)
+        tails = {}
+        tail = []
+        for line in reversed(lines):
+            instruction = line.strip()
+            if instruction == "exit":
+                tail = [line]
+            elif instruction.endswith(":") and LABEL.fullmatch(instruction[:-1]):
+                if tail:
+                    tails[instruction[:-1]] = tail
+            elif not instruction or instruction.startswith("#"):
+                continue
+            elif tail and len(tail) < limit and COPYABLE.fullmatch(instruction):
+                tail = [line, *tail]
+            else:
+                tail = []
+        out = []
+        changed = False
+        for line in lines:
+            op = line.strip().split()
+            if len(op) == 2 and op[0] == "ja" and op[1] in tails:
+                out.extend(tails[op[1]])
+                changed = True
+            else:
+                out.append(line)
+        updated = "".join(out)
+        if not changed:
+            return updated
+        assembly = updated
 
 
 def direct_stack_offsets(assembly):

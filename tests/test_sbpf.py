@@ -23,6 +23,10 @@ class MachineWords(unittest.TestCase):
             other = assembly.replace("stdw [r1 + 8], 0", line)
             self.assertEqual(local_returns(other, 8), other)
 
+        transitive = ("entrypoint:\n\tja .LBB0_1\n.LBB0_1:\n\tstdw [r1 + 8], 0\n"
+                      "\tja .LBB0_2\n.LBB0_2:\n\tmov64 r0, 0\n\texit\n")
+        self.assertNotIn("\tja ", local_returns(transitive, 4))
+
     def test_direct_stack_offsets_preserve_entry_addresses(self):
         from sated.sbpf_returns import direct_stack_offsets
 
@@ -56,6 +60,46 @@ class MachineWords(unittest.TestCase):
         self.assertIn("sated_word_saturating_add(v_a, v_b)", optimized)
         self.assertNotIn("sated_word_saturating_add(v_a, v_b)", ordinary)
         self.assertIn("sated_word_add_carry(v_a, v_b", ordinary)
+
+    def test_v2_saturating_subtraction_pattern(self):
+        from sated.checker import load
+        from sated.sbpf import emit_sbpf
+
+        functions = load("""
+            record Input(a:u64,b:u64)
+            fn left(a:u64,b:u64)->u64 { if b < a { a-b } else { 0u64 } }
+            fn fields(x:Input)->u64 { if x.b < x.a { x.a-x.b } else { 0u64 } }
+            fn ordinary(a:u64,b:u64)->u64 requires a >= b; { a-b }
+            fn reversed(a:u64,b:u64)->u64 { if b < a { b-a } else { 0u64 } }
+        """)
+        optimized = emit_sbpf(functions, functions["left"], version=2)
+        ordinary = emit_sbpf(functions, functions["ordinary"], version=2)
+        fields = emit_sbpf(functions, functions["fields"], version=2)
+        reversed_arms = emit_sbpf(functions, functions["reversed"], version=2)
+        self.assertIn("sated_word_saturating_sub(v_a, v_b)", optimized)
+        self.assertIn("sated_word_saturating_sub(v_x.f_a, v_x.f_b)", fields)
+        self.assertNotIn("sated_word_saturating_sub(v_a, v_b)", ordinary)
+        self.assertNotIn("sated_word_saturating_sub(v_a, v_b)", reversed_arms)
+
+    def test_v2_direct_unsigned_range(self):
+        from sated.sbpf_returns import bounded_word_ranges
+
+        assembly = ("entrypoint:\n# %bb.0:\n\tmov64 r0, 1\n"
+                    "\tjne r2, 0, .LBB0_3\n\tmov64 r3, r1\n"
+                    "\tldxdw r4, [r1 + 24]\n\tmov64 r1, r4\n"
+                    "\tadd64 r1, -10001\n\tjlt r1, -10000, .LBB0_3\n"
+                    "# %bb.1:\n\tmov64 r1, r3\n\tldxdw r3, [r1 + 16]\n"
+                    "\tmov64 r0, 0\n.LBB0_3:\n\texit\n.Lfunc_end0:\n")
+        ranged = bounded_word_ranges(assembly)
+        self.assertIn("jlt r4, 1, .LBB0_3\n\tjgt r4, 10000, .LBB0_3", ranged)
+        self.assertNotIn("add64 r1", ranged)
+        self.assertNotIn("mov64 r3, r1", ranged)
+        live_fallthrough = assembly.replace("# %bb.1:\n\tmov64 r1, r3",
+                                            "# %bb.1:\n\tadd64 r1, 1\n\tmov64 r1, r3")
+        live_reject = assembly.replace(".LBB0_3:\n\texit",
+                                       ".LBB0_3:\n\tmov64 r0, r1\n\texit")
+        self.assertIn("add64 r1, -10001", bounded_word_ranges(live_fallthrough))
+        self.assertIn("add64 r1, -10001", bounded_word_ranges(live_reject))
 
     def test_constant_terminal_tail_specializes_one_store(self):
         from sated.sbpf_returns import constant_terminal_tails
