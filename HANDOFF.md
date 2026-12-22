@@ -2,15 +2,15 @@
 
 ## Checkpoint
 
-[PR #32](https://github.com/TheTradoor/Sated/pull/32), branch `perf/specialize-selector`, starts at [5548fd4](https://github.com/TheTradoor/Sated/commit/5548fd4f19802f67b127eca0a853757ff2fbf878). The closest six-sweep implementation is at [c68ad58](https://github.com/TheTradoor/Sated/commit/c68ad58531c1d8ba268768197a1fb94cf63f6be5), layout `vesting-lower-high`.
+Branch `perf/modular-word-add` starts at [15ff9da](https://github.com/TheTradoor/Sated/commit/15ff9da283f7ed01d554ec7ea44e504af6995268). Use the previous [six-sweep experiment](docs/selector-specialization.md) as the control.
 
 ## Changes
 
-Tested constant selector arguments, first-branch ordering, a native high-word checked multiply and arm inlining. The research commits contain the executable experiments. The final tree retains production compiler behavior. The [report](docs/selector-specialization.md) includes the three revisions, their raw artifacts and the reproduction command. The [comparison CSV](docs/selector-results.csv) covers all operations and both seeds.
+Compare explicit modulo-2^64 addition against the guarded wrap helper used in leader priority and compute budget. Separately measure accumulating nonnegative priority-cost terms in u128 before checked narrowing. The candidate generator applies each source change to the same complete finance example. A Lean theorem checks the guarded and modular word sums.
 
 ## Verification
 
-The Solana CI jobs ran `tools/replay_selector.py` for 11 candidates, two seeds and 140,000 oracle-checked transactions per lane per seed. Each candidate passed 1,886 separate edge/account transactions. The local audit verified all three ZIP digests, matched locally built ELFs and independently reproduced all 330 rows from raw case observations. The closest candidate won all 20,000 vesting pairs, kept every old win and matched both production P95s. Primary mean rose by 0.21336 CU and holdout mean rose by 0.20601 CU. Its 9,760-byte ELF exceeds Rootbit by 1,368 bytes. Production still ships five sweeps. Run the release and handoff checks on the final head. No private website deployment was run.
+Built all three ELFs locally with pinned Anza v1.57. The 9,760-byte control matched the previous six-sweep ELF byte for byte. The two modified binaries each measured 9,688 bytes. The Sated interpreter checked zero, maximum, exact-wrap and adjacent operands in both source versions. The current-head Solana workflow runs the locked paired replay on both seeds, rejection/rollback tests and the Lean audit.
 
 ## Blockers
 
@@ -18,4 +18,4 @@ Nine operations still have losses. Sated's ELF exceeds Rootbit's by 1,384 bytes.
 
 ## Next
 
-Start from the measured vesting-lower-high build. Test an equivalent lowering for the explicitly wrapping word addition in leader priority and compute budget, using a widened sum modulo 2^64. Check exact-wrap, zero and maximum operands against the existing checked implementation. Require all six sweeps, every prior strict win, and mean and P95 no higher than production on both seeds. The primary aggregate needs a further 29,870 CU across 140,000 inputs. Report all outcomes, ELF bytes and the full rejection suite.
+Check the six measured summaries and all previously winning pairs. Promote only a candidate that preserves six sweeps and improves or matches production mean and P95 on both corpora. Link the raw evidence and report ELF sizes and remaining losses.

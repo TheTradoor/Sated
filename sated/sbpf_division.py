@@ -29,6 +29,15 @@ static __attribute__((always_inline)) inline uint64_t sated_checked_word_product
         if (overflow) *status = 1;
         return value;
     }
+#if SATED_SBPF_V2 && SATED_HIGH_PRODUCT_CHECK
+    // The unsigned product fits a word exactly when its high word is zero.
+    uint64_t high = (uint64_t)(((SatedU128)a * b) >> 64);
+    __asm__("" : "+r"(high));
+    if (high) {
+        *status = 1;
+        return 0;
+    }
+#else
     uint64_t max = UINT64_MAX;
     // Prevent LLVM from replacing the division check with __multi3.
     __asm__("" : "+r"(max));
@@ -36,6 +45,7 @@ static __attribute__((always_inline)) inline uint64_t sated_checked_word_product
         *status = 1;
         return 0;
     }
+#endif
     return a * b;
 }
 

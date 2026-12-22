@@ -564,4 +564,15 @@ theorem word_add_carry (a b : Nat) (ha : a < word) (hb : b < word) :
     rw [Nat.mod_eq_sub_mod carry, Nat.mod_eq_of_lt small]
     exact ⟨fun _ => carry, fun _ => by omega⟩
 
+/-- The guarded wrap_add helper and a widened sum reduced modulo 2^64 agree. -/
+theorem guarded_wrap_add (a b : Nat) (ha : a < word) (hb : b < word) :
+    (if a > word - 1 - b then a - (word - 1 - b) - 1 else a+b) = (a+b) % word := by
+  rcases Nat.lt_or_ge (a+b) word with fits | carry
+  · have guard : ¬ a > word - 1 - b := by omega
+    rw [if_neg guard, Nat.mod_eq_of_lt fits]
+  · have guard : a > word - 1 - b := by omega
+    have small : a+b-word < word := by omega
+    rw [if_pos guard, Nat.mod_eq_sub_mod carry, Nat.mod_eq_of_lt small]
+    omega
+
 end Sated.FixedScale
