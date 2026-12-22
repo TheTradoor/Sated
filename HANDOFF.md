@@ -10,7 +10,7 @@ Added a standalone experiment comparing three compiler dispatch layouts. The [re
 
 ## Verification
 
-Ran `python tools/profile_dispatch_ranges.py` with verified Anza v1.57, the pinned decisions runner and `python tools/score_rootbit35.py` on six candidate/seed combinations. Rootbit logs matched the published baseline on both seeds. Upper midpoint yielded 315 additional primary wins but raised mean CU from 132.00202 to 134.33047 and P95 from 311 to 314. Grouped and individual upper builds matched byte-for-byte. Lower midpoint lost 3,276 existing input-fee swap wins. All candidates lost every vesting pair. Each passed 1,886 transactions with sated_accounts and the oracle edge corpus. Six Python sBPF tests passed with Lean 4.19.0. Full cross-target tests were left to CI.
+Ran `python tools/profile_dispatch_ranges.py` with verified Anza v1.57, the pinned decisions runner and `python tools/score_rootbit35.py` on six candidate/seed combinations. Rootbit logs matched the published baseline on both seeds. Upper midpoint yielded 315 additional primary wins but raised mean CU from 132.00202 to 134.33047 and P95 from 311 to 314. Grouped and individual upper builds matched byte-for-byte. Lower midpoint lost 3,276 existing input-fee swap wins. All candidates lost every vesting pair. Each passed 1,886 transactions with sated_accounts and the oracle edge corpus. Six Python sBPF tests passed with Lean 4.19.0. An initial CI release check exposed a missing benchmark CSV in the source kit. Added documentation CSVs to its manifest and verified the guide links from an extracted kit. Full cross-target tests run in CI.
 
 ## Blockers
 
