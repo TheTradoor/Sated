@@ -163,6 +163,15 @@ jobs:
           path: ${{ runner.temp }}/range35-v2/
           if-no-files-found: error
 
+      - name: Save the locked Linux finance replay runners
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: finance-replay-runners-linux-x86_64
+          path: |
+            ${{ runner.temp }}/finance/target/release/decisions
+            ${{ runner.temp }}/finance/target/release/sated_accounts
+          if-no-files-found: error
+
   evm:
     name: Ethereum / Shanghai Yul replay
     runs-on: ubuntu-24.04

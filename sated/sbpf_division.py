@@ -83,8 +83,7 @@ static inline uint64_t sated_word_remainder(uint64_t a, uint64_t d) {
 
 // Append one base-2^32 digit to top, where top < d and d >= base.
 // Using the divisor's upper digit alone overestimates the quotient.
-static inline uint64_t sated_quotient_digit(uint64_t top, uint64_t next, uint64_t d) {
-    uint64_t dh = d >> 32;
+static inline uint64_t sated_quotient_digit(uint64_t top, uint64_t next, uint64_t d, uint64_t dh) {
     uint64_t q = top / dh;
     uint64_t r;
     if (__builtin_expect(q > UINT32_MAX, 0)) {
@@ -116,8 +115,17 @@ static __attribute__((noinline))
 #endif
 uint64_t sated_div_pair(uint64_t hi, uint64_t lo, uint64_t d) {
     const uint64_t mask = UINT32_MAX;
+    uint64_t dh = d >> 32;
+#if SATED_SBPF_V2
+    // Keep the upper word in a register for both size tests and both
+    // quotient digits. The empty constraint preserves its value.
+    __asm__("" : "+r"(dh));
+    if (dh < (UINT64_C(1) << 16)) {
+        if (!dh) {
+#else
     if (d < (UINT64_C(1) << 48)) {
         if (d <= mask) {
+#endif
             uint64_t top = (hi << 32) | (lo >> 32);
             uint64_t q = top / d;
             uint64_t rest = (sated_word_remainder(top, d) << 32) | (lo & mask);
@@ -135,10 +143,10 @@ uint64_t sated_div_pair(uint64_t hi, uint64_t lo, uint64_t d) {
         }
     }
     uint64_t next = lo >> 32;
-    uint64_t qh = sated_quotient_digit(hi, next, d);
+    uint64_t qh = sated_quotient_digit(hi, next, d, dh);
     // The high terms cancel. Unsigned wrap gives the exact two-word-digit remainder.
     uint64_t rest = (hi << 32) + next - qh * d;
-    uint64_t ql = sated_quotient_digit(rest, lo & mask, d);
+    uint64_t ql = sated_quotient_digit(rest, lo & mask, d, dh);
     return (qh << 32) | ql;
 }
 

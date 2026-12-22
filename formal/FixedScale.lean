@@ -686,4 +686,18 @@ theorem refund_endpoints (paid raised : Nat) (positive : 0 < raised) :
     paid * (raised - raised) / raised = 0 ∧ paid * (raised - 0) / raised = paid := by
   simp [Nat.mul_div_cancel _ positive]
 
+/-- The high divisor digit decides both narrow paths and the quotient-digit clamp. -/
+theorem divisor_prefix (d top : Nat) :
+    (d / 2^32 < 2^16 ↔ d < 2^48) ∧
+    (d / 2^32 = 0 ↔ d < 2^32) ∧
+    (2^32 ≤ d → (2^32 ≤ top / (d / 2^32) ↔ 2^32 * (d / 2^32) ≤ top)) := by
+  have radix : 0 < (2^32 : Nat) := by decide
+  have small : d / 2^32 < 1 ↔ d < 2^32 := by
+    simpa only [Nat.one_mul] using (Nat.div_lt_iff_lt_mul (x := d) (y := 1) radix)
+  refine ⟨Nat.div_lt_iff_lt_mul radix, ⟨fun h => small.mp (h ▸ Nat.zero_lt_one), fun h => ?_⟩, ?_⟩
+  · exact Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ (small.mpr h))
+  · intro wide
+    exact Nat.le_div_iff_mul_le (Nat.pos_of_ne_zero fun z =>
+      (Nat.not_lt_of_ge wide) (small.mp (z ▸ Nat.zero_lt_one)))
+
 end Sated.FixedScale

@@ -204,6 +204,17 @@ fn main() {
                 }
             }
         }
+        // Exercise the quotient clamp one word below, at and above the
+        // divisor's high-digit prefix, while keeping the high word below d.
+        for dh in [1u128, 65535, 65536, u32::MAX as u128] {
+            let prefix = dh << 32;
+            let d = prefix + 2;
+            for high in [prefix - 1, prefix, prefix + 1] {
+                for low in [0, u64::MAX as u128] {
+                    check_div((high << 64) | low, d);
+                }
+            }
+        }
         // Small upper digits and large lower digits force large corrections.
         // Check both sides of exact multiples and the carry between quotient digits.
         let base = 1u128 << 32;
