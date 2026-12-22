@@ -140,6 +140,11 @@ fn rent(x:Input)->Output
 fn wrap_add(a:u64,b:u64)->u64 {
     ((a.u128 + b.u128) % 18446744073709551616u128).u64
 }
+fn budget_output(x:Input,units:u64,tip:u64)->Output {
+    let fees = x.f*5000u64;
+    let total = if tip > 18446744073709551615u64-fees { 18446744073709551615u64 } else { tip+fees };
+    Output(1u64,units,min64(x.c,67108864u64),tip,total,0u64)
+}
 fn compute_budget(x:Input)->Output
     requires x.a <= 1u64 && x.b <= 4294967295u64 && x.c <= 4294967295u64;
     requires x.d >= 32768u64 && x.d <= 262144u64 && x.d%1024u64 == 0u64;
@@ -147,14 +152,13 @@ fn compute_budget(x:Input)->Output
     requires x.a != 0u64 || x.c > 0u64;
 {
     let units = min64(x.b,1400000u64);
-    let tip = if x.a == 1u64 { x.e } else {
-        if x.e > 13176245766935u64 { 18446744073709551615u64 } else {
-            wrap_add(x.e*units,999999u64)/1000000u64
+    if x.a == 1u64 { budget_output(x,units,x.e) } else {
+        if x.e > 13176245766935u64 {
+            Output(1u64,units,min64(x.c,67108864u64),18446744073709551615u64,18446744073709551615u64,0u64)
+        } else {
+            budget_output(x,units,wrap_add(x.e*units,999999u64)/1000000u64)
         }
-    };
-    let fees = x.f*5000u64;
-    let total = if tip > 18446744073709551615u64-fees { 18446744073709551615u64 } else { tip+fees };
-    Output(1u64,units,min64(x.c,67108864u64),tip,total,0u64)
+    }
 }
 fn priority(x:Input)->Output
     requires x.a >= 1u64 && x.a <= 12u64 && x.b <= 16320u64 && x.c <= 16320u64 && x.d <= 16320u64;

@@ -700,4 +700,12 @@ theorem divisor_prefix (d top : Nat) :
     exact Nat.le_div_iff_mul_le (Nat.pos_of_ne_zero fun z =>
       (Nat.not_lt_of_ge wide) (small.mp (z ▸ Nat.zero_lt_one)))
 
+/-- A saturated tip also saturates the total. Computing the fees would fit
+    a word for every admitted signature count. -/
+theorem budget_saturated (signatures : Nat) (positive : 0 < signatures)
+    (bound : signatures ≤ 65535) :
+    signatures * 5000 < word ∧ word - 1 - signatures * 5000 < word - 1 := by
+  exact ⟨Nat.lt_of_le_of_lt (Nat.mul_le_mul_right 5000 bound) (by decide),
+    Nat.sub_lt (by decide) (Nat.mul_pos positive (by decide))⟩
+
 end Sated.FixedScale
