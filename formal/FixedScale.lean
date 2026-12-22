@@ -718,6 +718,6 @@ theorem budget_mode_guard (mode requested : Nat) :
 theorem saturating_word_add (a b : Nat) (ha : a < word) (hb : b < word) :
     (if a > word - 1 - b then word - 1 else a + b) =
     (if word ≤ a + b then word - 1 else a + b) := by
-  omega
+  split <;> split <;> omega
 
 end Sated.FixedScale
