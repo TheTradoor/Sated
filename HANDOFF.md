@@ -2,24 +2,24 @@
 
 ## Checkpoint
 
-[PR 41](https://github.com/TheTradoor/Sated/pull/41), branch `perf/budget-bounds`, starts at [df909e8](https://github.com/TheTradoor/Sated/commit/df909e8ddeed68694d109af2fd3a1e121bc917ee).
+Branch `perf/direct-stack` starts at the merged [PR 41](https://github.com/TheTradoor/Sated/pull/41) head [a7cced6](https://github.com/TheTradoor/Sated/commit/a7cced604e6f85db7e7718617ab1a04b2903e244); PR 41 merged to `main` as [afb1b6c](https://github.com/TheTradoor/Sated/commit/afb1b6cddb3e07f2bbe1fc2bef6a251d69054db7).
 
 ## Changes
 
-Split the compute-budget tip paths, preserve the checked and modulo operations, and specialize the saturated output. Change general v2 dispatcher splitting and LLVM branch simplification. Add fourteen oracle edge vectors and an axiom-free proof of the fee saturation property.
+Lower the exact source saturating-add idiom to three v2 machine instructions. Add a conservative v2 assembly pass that removes the entry frame adjustment only when it can rebase every static stack operand and derived stack pointer. Leave unsupported assembly unchanged. Rewrite the compute-budget mode guard to an equivalent shorter predicate and add Lean statements for the guard and saturating sum. Extend the assembly regression tests and publish both complete paired replays in [the report](docs/compute-budget.md) and [CSV](docs/compute-budget-results.csv).
 
 ## Verification
 
-The public CLI reproduced the selected 9,776-byte ELF. The locked decisions runner matched both reference logs byte for byte. Both full local replays passed with 78,793 and 78,765 strict wins and zero previous winning pairs lost. Both targets passed 2,008 VM account transactions each. Lean 4.19.0 checked 24 fixed-scale theorems at trust level zero with the repository axiom allowlist. The first CI attempt found an unwanted axiom in the new proof. A constructive proof now passes the local audit.
+`python -m unittest discover -s tests` ran 136 tests: 99 passed and 37 proof-dependent tests could not start because Lean 4.19.0 is absent from this executor. The two new focused tests pass. `python tools/check_formal.py` is likewise blocked only by the missing Lean executable; current-head CI must check the 26 fixed-scale theorems and axiom audit.
 
-All applicable [current-head CI](https://github.com/TheTradoor/Sated/actions/runs/51030207684) jobs passed. The [paired v2 artifact](https://github.com/TheTradoor/Sated/actions/runs/51030207684/artifacts/17533889435) matched the two local corpora, reference logs, Rootbit ELF, Sated ELF and Sated CU logs byte for byte. Regenerating its 30 per-operation rows reproduced the selected rows in [the published CSV](docs/compute-budget-results.csv). See the [report](docs/compute-budget.md) for reproduction commands and remaining limitations.
+The public build command produced a 9,736-byte v2 ELF with SHA-256 `c2fcdc8f99e4161efb7af256b055659c845d28518ec053d67420ff4c596a1d0f`. The locked LiteSVM account runner passed 1,994 validation, rejection and rollback transactions. Both 140,000-pair replays use the unchanged 8,392-byte Rootbit ELF and locked corpora. Seed 350035 records 79,756 wins, 3,778 ties and 56,466 losses with mean/P95 127.25836/302 CU against 139.96325/359. Seed 3763404382 records 79,727/3,799/56,474 with 127.05778/301 against 139.83076/359. Seven operations remain strict all-pair wins. No previously winning pair regressed; every candidate delta against the merged predecessor is between -9 and 0 CU. The two score gates require strict pooled mean/P95 wins and all-pair wins for operations 3, 4, 5, 6, 7, 9 and 11, and both pass.
 
 ## Blockers
 
-Seed 350035 has 88 ties and 61,119 losses. Seed 3763404382 has 79 ties and 61,156 losses. Sated is 1,384 bytes larger than Rootbit. Fee-schedule P95 is 508 versus 358 CU on the primary seed.
+This is not an all-input win. Fixed-mode compute budget still has 410 primary and 392 independent 1-CU losses, plus 3,684 and 3,713 ties. Wallet, fee schedule, vault coverage, leader priority and block admission lose all pairs; receipt claim has 6,056 and 6,082 losses. The ELF remains 1,344 bytes larger than Rootbit, and primary fee-schedule P95 remains 508 versus 358 CU.
 
-The [private site](https://sated-language.bollish-eth.chatgpt.site) returned HTTP 401 and the editable project list contains no Sated site. No site build or deployment ran. Update the Solana build and benchmark pages with the selected v2 build, both seed rows, ELF size and per-operation evidence from the [report](docs/compute-budget.md) while retaining private access.
+The [private site](https://sated-language.bollish-eth.chatgpt.site) remains inaccessible to this account: it returns HTTP 401 and no editable Sated project is listed. No site build or deployment ran. Publish the 9,736-byte build and both `direct-stack` rows from the report when an account with site access resumes, retaining private access.
 
 ## Next
 
-Trace fixed-mode compute-budget inputs against both complete ELFs, beginning with the first opcode 12 row whose mode is 1 on seed 350035. Test a shorter mode-specific validation or saturation path. Cover invalid modes and saturating tips, then replay both seeds. Require more strict wins on each seed, zero previous wins lost and no pooled P95 regression.
+Inspect the fixed-mode opcode 12 block at the `min64(x.b, 1400000)` branch. Test a general v2 lowering that removes at least two instructions from the capped path without adding an instruction to the uncapped path. Re-run invalid-mode and saturation edges, the 1,994 account transactions, and both frozen seeds. Accept only a candidate with zero previous wins lost, fewer than 410/392 compute-budget losses and no pooled P95 regression.

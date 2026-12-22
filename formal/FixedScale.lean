@@ -708,4 +708,16 @@ theorem budget_saturated (signatures : Nat) (positive : 0 < signatures)
   exact ⟨Nat.lt_of_le_of_lt (Nat.mul_le_mul_right 5000 bound) (by decide),
     Nat.sub_lt (by decide) (Nat.mul_pos positive (by decide))⟩
 
+/-- The compact compute-budget mode guard accepts exactly the original inputs. -/
+theorem budget_mode_guard (mode requested : Nat) :
+    (mode ≤ 1 ∧ (mode ≠ 0 ∨ requested > 0)) ↔
+    (mode = 1 ∨ (mode = 0 ∧ requested > 0)) := by
+  omega
+
+/-- The v2 branch lowering implements the source-level saturating word sum. -/
+theorem saturating_word_add (a b : Nat) (ha : a < word) (hb : b < word) :
+    (if a > word - 1 - b then word - 1 else a + b) =
+    (if word ≤ a + b then word - 1 else a + b) := by
+  omega
+
 end Sated.FixedScale

@@ -2,6 +2,13 @@
 
 WIDE_DIVISION = """
 #if SATED_SBPF_V2
+static __attribute__((always_inline)) inline uint64_t sated_word_saturating_add(
+        uint64_t value, uint64_t increment) {
+    __asm__("add64 %0, %1\\n\\tjge %0, %1, +1\\n\\tmov64 %0, -1"
+            : "+&r"(value) : "r"(increment));
+    return value;
+}
+
 static __attribute__((always_inline)) inline int sated_word_add_carry(
         uint64_t a, uint64_t b, uint64_t *result) {
     int overflow = __builtin_add_overflow(a, b, result);
