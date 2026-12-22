@@ -789,11 +789,11 @@ theorem schedule_variable_bound (h i : Nat) (hh : h ≤ 16777215) (hi : i ≤ 16
     (Nat.add_le_add_right (Nat.mul_le_mul (Nat.mul_le_mul hh hh) hi) 99999999999) (by decide)
 
 /-- The old addition fits. The new short-circuit comparison selects the same cap. -/
-theorem schedule_fee_cap (price variable cap : Nat) (hp : price < 2^35)
-    (hv : variable < 2^36) :
-    price + variable < word ∧
-    (if variable ≥ cap ∨ price ≥ cap - variable then cap else price + variable) =
-    min (price + variable) cap := by
+theorem schedule_fee_cap (price variableFee cap : Nat) (hp : price < 2^35)
+    (hv : variableFee < 2^36) :
+    price + variableFee < word ∧
+    (if variableFee ≥ cap ∨ price ≥ cap - variableFee then cap else price + variableFee) =
+    min (price + variableFee) cap := by
   constructor
   · unfold word
     omega
