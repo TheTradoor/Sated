@@ -713,11 +713,33 @@ theorem budget_mode_guard (mode requested : Nat) :
     (mode ≤ 1 ∧ (mode ≠ 0 ∨ requested > 0)) ↔
     (mode = 1 ∨ (mode = 0 ∧ requested > 0)) := by
   cases mode with
-  | zero => simp
+  | zero =>
+    constructor
+    · intro h
+      rcases h.2 with impossible | positive
+      · exact (impossible rfl).elim
+      · exact Or.inr ⟨rfl, positive⟩
+    · intro h
+      rcases h with impossible | admitted
+      · cases impossible
+      · exact ⟨Nat.zero_le 1, Or.inr admitted.2⟩
   | succ mode =>
     cases mode with
-    | zero => simp
-    | succ mode => simp
+    | zero =>
+      constructor
+      · intro _
+        exact Or.inl rfl
+      · intro _
+        exact ⟨Nat.le_refl 1, Or.inl Nat.one_ne_zero⟩
+    | succ mode =>
+      constructor
+      · intro h
+        exact (Nat.not_succ_le_zero mode
+          (Nat.le_of_succ_le_succ h.1)).elim
+      · intro h
+        rcases h with impossible | impossible
+        · cases impossible
+        · cases impossible.1
 
 /-- The v2 branch lowering implements the source-level saturating word sum. -/
 theorem saturating_word_add (a b : Nat) (hb : b < word) :
