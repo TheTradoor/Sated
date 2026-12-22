@@ -103,6 +103,44 @@ class MachineWords(unittest.TestCase):
         self.assertEqual(direct_boolean_stores(shared), shared)
         self.assertEqual(direct_boolean_stores(branching), branching)
 
+    def test_branched_boolean_stores_use_the_terminal_output_slot(self):
+        from sated.sbpf_returns import branched_boolean_stores
+
+        assembly = ("entrypoint:\n\tjgt r2, 10, .LBB0_2\n"
+                    "# %bb.1:\n\tmov64 r4, 1\n\tja .LBB0_3\n"
+                    ".LBB0_2:\n\tmov64 r4, 0\n.LBB0_3:\n"
+                    "\tstxdw [r1 + 120], r4\n\tstdw [r1 + 96], 1\n"
+                    "\tmov64 r0, 0\n\texit\n.Lfunc_end0:\n")
+        optimized = branched_boolean_stores(assembly)
+        self.assertNotIn("mov64 r4", optimized)
+        self.assertNotIn("stxdw [r1 + 120], r4", optimized)
+        self.assertIn("stdw [r1 + 120], 1", optimized)
+        self.assertIn("stdw [r1 + 120], 0", optimized)
+        shared = assembly.replace("entrypoint:\n", "entrypoint:\n\tja .LBB0_3\n")
+        self.assertEqual(branched_boolean_stores(shared), shared)
+
+    def test_dead_add_operand_replaces_a_copied_shared_addend(self):
+        from sated.sbpf_returns import reuse_dead_add_operand
+
+        assembly = ("entrypoint:\n\tmov64 r5, r2\n\tadd64 r5, r0\n"
+                    "\tadd64 r2, r4\n\tjgt r5, 20, .LBB0_2\n"
+                    ".LBB0_2:\n\tstxdw [r1 + 128], r5\n"
+                    "\tmov64 r0, 0\n\texit\n.Lfunc_end0:\n")
+        optimized = reuse_dead_add_operand(assembly)
+        self.assertNotIn("mov64 r5, r2", optimized)
+        self.assertNotIn("add64 r5, r0", optimized)
+        self.assertIn("add64 r0, r2", optimized)
+        self.assertIn("jgt r0, 20", optimized)
+        self.assertIn("stxdw [r1 + 128], r0", optimized)
+        live = assembly.replace("\tadd64 r2, r4", "\tadd64 r0, r4")
+        self.assertEqual(reuse_dead_add_operand(live), live)
+        relative = assembly.replace("jgt r5, 20, .LBB0_2", "jgt r5, 20, +1")
+        self.assertEqual(reuse_dead_add_operand(relative), relative)
+        clobbered = assembly.replace("\tadd64 r2, r4", "\tmov64 r0, r4")
+        self.assertEqual(reuse_dead_add_operand(clobbered), clobbered)
+        entered = assembly.replace("entrypoint:\n", "entrypoint:\n\tja .LBB0_2\n")
+        self.assertEqual(reuse_dead_add_operand(entered), entered)
+
     def test_preferred_selector_skips_its_adjacent_fallback(self):
         from sated.sbpf_returns import preferred_selector_fallbacks
 
@@ -178,6 +216,25 @@ class MachineWords(unittest.TestCase):
         self.assertIn("v_tag == UINT64_C(2)", lower)
         self.assertNotIn("v_tag == UINT64_C(1)", upper)
         self.assertNotIn("v_tag == UINT64_C(2)", upper)
+
+    def test_v2_branches_for_pure_boolean_to_word_conjunction(self):
+        from sated.checker import load
+        from sated.sbpf import emit_sbpf
+
+        functions = load("""
+            record Input(a:u64,b:u64,c:u64)
+            fn flag(ok:bool)->u64 { if ok { 1u64 } else { 0u64 } }
+            fn check(x:Input)->u64 {
+                flag(x.a <= 10u64 && x.b <= 20u64 && x.c <= 30u64)
+            }
+        """)
+        source = emit_sbpf(functions, functions["check"], version=2)
+        self.assertIn("if (!((v_x.f_a <= UINT64_C(10)))) goto sated_bool_denied_", source)
+        self.assertIn("if (!((v_x.f_b <= UINT64_C(20)))) goto sated_bool_denied_", source)
+        self.assertIn("if (!((v_x.f_c <= UINT64_C(30)))) goto sated_bool_denied_", source)
+        self.assertIn('volatile ("mov64 %0, 1"', source)
+        self.assertIn('volatile ("mov64 %0, 0"', source)
+        self.assertNotIn("int t1 = v_x.f_a <=", source)
 
     def test_v2_saturating_subtraction_pattern(self):
         from sated.checker import load

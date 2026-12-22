@@ -115,6 +115,172 @@ def direct_boolean_stores(assembly):
             return assembly
 
 
+def branched_boolean_stores(assembly):
+    """Write Boolean branch results directly into their sole terminal output slot."""
+    lines = assembly.splitlines(keepends=True)
+    labels = {line.strip().removesuffix(":"): i for i, line in enumerate(lines)
+              if LABEL.fullmatch(line.strip().removesuffix(":"))}
+    references = {label: len(re.findall(
+        rf"(?<![A-Za-z0-9_]){re.escape(label)}(?![A-Za-z0-9_])", assembly)) - 1
+        for label in labels}
+    instructions = [i for i, line in enumerate(lines)
+                    if line.strip() and not line.lstrip().startswith("#")
+                    and not line.strip().endswith(":")]
+    for offset in range(len(instructions) - 2):
+        one_index, jump_index = instructions[offset:offset + 2]
+        one = re.fullmatch(r"(\s*)mov64 (r\d+), 1\s*", lines[one_index])
+        jump = re.fullmatch(r"\s*ja (\.LBB\d+_\d+)\s*", lines[jump_index])
+        if one is None or jump is None:
+            continue
+        target = labels.get(jump.group(1))
+        if target is None or references[jump.group(1)] != 1:
+            continue
+        zeros = []
+        for index in instructions[offset + 2:]:
+            if index >= target:
+                break
+            zero = re.fullmatch(rf"\s*mov64 {re.escape(one.group(2))}, 0\s*", lines[index])
+            if zero is not None:
+                zeros.append(index)
+        if len(zeros) != 1:
+            continue
+        zero_index = zeros[0]
+        if any(line.strip() and not line.lstrip().startswith("#")
+               for line in lines[zero_index + 1:target]):
+            continue
+        tail = []
+        for index in range(target + 1, len(lines)):
+            stripped = lines[index].strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            if stripped.endswith(":") or not TERMINAL_INSTRUCTION.fullmatch(stripped):
+                tail = []
+                break
+            tail.append(index)
+            if stripped == "exit":
+                break
+        if not tail or lines[tail[-1]].strip() != "exit":
+            continue
+        register = one.group(2)
+        store = re.compile(rf"(\s*)stxdw (\[r\d+ \+ -?\d+\]), {register}\s*")
+        stores = [(index, store.fullmatch(lines[index])) for index in tail]
+        stores = [(index, match) for index, match in stores if match is not None]
+        uses = sum(len(re.findall(rf"\b{register}\b", lines[index])) for index in tail)
+        if len(stores) != 1 or uses != 1:
+            continue
+        store_index, matched = stores[0]
+        ending = "\n" if lines[one_index].endswith("\n") else ""
+        lines[one_index] = f"{one.group(1)}stdw {matched.group(2)}, 1{ending}"
+        ending = "\n" if lines[zero_index].endswith("\n") else ""
+        lines[zero_index] = f"{matched.group(1)}stdw {matched.group(2)}, 0{ending}"
+        lines[store_index] = ""
+        return "".join(lines)
+    return assembly
+
+
+def reuse_dead_add_operand(assembly):
+    """Reuse a dead addend register instead of copying a shared addend."""
+    lines = assembly.splitlines(keepends=True)
+    label_lines = {line.strip().removesuffix(":"): i for i, line in enumerate(lines)
+              if LABEL.fullmatch(line.strip().removesuffix(":"))}
+    instructions = [i for i, line in enumerate(lines)
+                    if line.strip() and not line.lstrip().startswith("#")
+                    and not line.strip().endswith(":")]
+    label_positions = {}
+    for label, line_index in label_lines.items():
+        label_positions[label] = next(
+            (position for position, instruction in enumerate(instructions)
+             if instruction > line_index), None
+        )
+
+    unsupported_jumps = set()
+
+    def successors(position):
+        text = lines[instructions[position]].strip()
+        if text == "exit":
+            return ()
+        branch = re.fullmatch(r"j(?:a|eq|ne|gt|ge|lt|le).*?(\.LBB\d+_\d+)", text)
+        following = (position + 1,) if position + 1 < len(instructions) else ()
+        if branch is None:
+            if re.match(r"j(?:a|eq|ne|gt|ge|lt|le)\b", text):
+                unsupported_jumps.add(position)
+            return following
+        target = label_positions.get(branch.group(1))
+        if target is None:
+            unsupported_jumps.add(position)
+            return following
+        return (target,) if text.startswith("ja ") else (*following, target)
+
+    edges = [successors(position) for position in range(len(instructions))]
+    predecessors = [set() for _ in instructions]
+    for position, targets in enumerate(edges):
+        for target in targets:
+            predecessors[target].add(position)
+
+    for offset in range(len(instructions) - 2):
+        move_index, add_index = instructions[offset:offset + 2]
+        move = re.fullmatch(r"(\s*)mov64 (r\d+), (r\d+)\s*", lines[move_index])
+        add = re.fullmatch(r"\s*add64 (r\d+), (r\d+)\s*", lines[add_index])
+        if move is None or add is None or move.group(2) != add.group(1):
+            continue
+        result, shared, dead = move.group(2), move.group(3), add.group(2)
+        if len({result, shared, dead}) != 3:
+            continue
+        start = offset + 2
+        reachable = set()
+        pending = [start]
+        while pending:
+            position = pending.pop()
+            if position in reachable:
+                continue
+            reachable.add(position)
+            pending.extend(edges[position])
+        if reachable & unsupported_jumps:
+            continue
+        if predecessors[start] - {offset + 1}:
+            continue
+        if any(predecessors[position] - reachable for position in reachable if position != start):
+            continue
+        stores = [position for position in reachable if re.fullmatch(
+            rf"\s*stxdw \[r\d+ \+ -?\d+\], {result}\s*",
+            lines[instructions[position]])]
+        if len(stores) != 1:
+            continue
+        store_position = stores[0]
+        invalid = False
+        result_positions = []
+        for position in reachable:
+            text = lines[instructions[position]].strip()
+            if re.search(rf"\b{result}\b", text):
+                if not (re.fullmatch(
+                        rf"j(?:eq|ne|gt|ge|lt|le) {result}, (?:-?\d+|r\d+), .+", text)
+                        or re.fullmatch(rf"stxdw \[r\d+ \+ -?\d+\], {result}", text)):
+                    invalid = True
+                    break
+                result_positions.append(position)
+        if invalid or store_position not in result_positions:
+            continue
+        needed = set(result_positions)
+        pending = list(result_positions)
+        while pending:
+            position = pending.pop()
+            for predecessor in predecessors[position] & reachable:
+                if predecessor not in needed:
+                    needed.add(predecessor)
+                    pending.append(predecessor)
+        if any(re.search(rf"\b{dead}\b", lines[instructions[position]])
+               for position in needed):
+            continue
+        ending = "\n" if lines[move_index].endswith("\n") else ""
+        lines[move_index] = f"{move.group(1)}add64 {dead}, {shared}{ending}"
+        lines[add_index] = ""
+        for position in result_positions:
+            index = instructions[position]
+            lines[index] = re.sub(rf"\b{result}\b", dead, lines[index])
+        return "".join(lines)
+    return assembly
+
+
 def saturating_boolean_stores(assembly, tail_limit=5):
     """Split a terminal saturating subtraction and its Boolean result stores."""
     lines = assembly.splitlines(keepends=True)
