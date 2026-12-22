@@ -2,15 +2,15 @@
 
 ## Checkpoint
 
-[PR #37](https://github.com/TheTradoor/Sated/pull/37), branch `perf/vault-coverage`, starts at [ca2f1c8](https://github.com/TheTradoor/Sated/commit/ca2f1c80e08d635f713d68f926b2ee3c421cadf9). Production keeps seven complete operation wins, a 9,736-byte ELF and the scores in the [production report](docs/local-returns.md).
+Branch `perf/receipt-refund` starts at [b9bce96](https://github.com/TheTradoor/Sated/commit/b9bce96def77fc837541c4f10306cf8cd933915c). Production wins seven complete operations. Primary receipt cases 4 and 0 have deficits of 32 and 53 CU respectively.
 
 ## Changes
 
-Measured twelve full-dispatcher builds with four debit forms and three tag layouts. None won any vault inputs. Added twelve cumulative debit boundary and rollback vectors, including eight rejected transactions, and the Lean theorem `vault_debits` for guard and result equivalence. [Profile, raw evidence and per-operation scores](docs/vault-coverage.md).
+Measure the current build and six full-dispatcher source variants. Keep the payout and validation in every path. Test explicit zero refunds, both refund endpoints, a wide-product fallback and bounded quotient reconstruction. Add fifteen oracle transactions at endpoints, word limits and invalid raised/paid/used values. Prove the refund endpoint identities in Lean.
 
 ## Verification
 
-The [experimental Solana job](https://github.com/TheTradoor/Sated/actions/runs/50994082225/job/157431278995) ran 1,968 VM transactions per build and replayed seeds 350035 and 3763404382 against the unchanged Rootbit ELF with locked LiteSVM settings. Locally matched all twelve ELFs and the exact previous production control. Verified the artifact digest. Ran `python tools/audit_finance_replays.py returns-ci/pair vault-ci` and independently recomputed all 360 result rows from raw transactions. Both input corpora, Rootbit ELF and per-case Rootbit CU logs matched the previous production artifact. Local sBPF and guide tests passed (7 and 2). Compiled FixedScale.lean with Lean 4.19.0 at trust level zero with warnings as errors and checked all 18 theorems with the repository axiom parser. Other backend tests run in [current-head CI](https://github.com/TheTradoor/Sated/pull/37/checks).
+All seven ELFs built locally with Anza v1.57 and the control matched the 9,736-byte production ELF. The experiment traces cases 0 and 4 and replays two complete 140,000-input corpora with the unchanged Rootbit ELF. Current-head VM and proof checks are pending.
 
 ## Blockers
 
@@ -20,4 +20,4 @@ The [private site](https://sated-language.bollish-eth.chatgpt.site) returned HTT
 
 ## Next
 
-Trace receipt claims with a 32-CU and a 53-CU primary deficit. In all 2,357 primary and 2,390 independent cases with a 32-CU deficit, used equals raised, so the second ratio is zero. Test branching on that equality before computing the refund while keeping the first payout calculation, checked arithmetic and input guards. Compare both full replays, include zero-denominator rejection and rollback, retain every prior win and require no pooled mean or P95 regression. Report size and all remaining losses.
+Audit both complete replays. Accept a candidate only if it adds strict wins on both seeds, preserves all prior winning pairs and neither receipt nor pooled mean or P95 regresses. Publish every operation and size, or retain the evidence and next experiment.

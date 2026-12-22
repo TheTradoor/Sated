@@ -630,4 +630,9 @@ theorem vault_debits (balance x y z : Nat) :
       Nat.le_sub_of_add_le (Nat.add_comm x y ▸ hxy),
       Nat.le_sub_of_add_le (Nat.add_comm (x + y) z ▸ h)⟩
 
+/-- A fully used raise has no refund, and an unused raise refunds the paid amount. -/
+theorem refund_endpoints (paid raised : Nat) (positive : 0 < raised) :
+    paid * (raised - raised) / raised = 0 ∧ paid * (raised - 0) / raised = paid := by
+  simp [Nat.mul_div_cancel _ positive]
+
 end Sated.FixedScale
