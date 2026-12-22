@@ -102,16 +102,18 @@ fn scaled_power(base:u64,k:u64)->u64 requires k <= 65535u64;
     // Any remaining positive exponent of a zero base contributes zero.
     if p.base == 0u64 && p.exponent > 0u64 { 0u64 } else { p.factor }
 }
+fn elapsed_periods(x:Input)->u64 {
+    if x.g < x.f { x.c } else { min64(x.c,(x.g-x.f)/x.d) }
+}
 fn schedule(x:Input)->Output
     requires x.a <= 2u64 && x.b >= 500000u64 && x.b <= 890000000u64 && x.c <= 65535u64;
     requires x.h <= 16777215u64 && x.i <= 16777215u64;
     requires x.a != 1u64 || x.c*x.e <= x.b;
     requires x.a != 2u64 || x.e <= 10000u64;
 {
-    let k = if x.d == 0u64 || x.g < x.f { x.c } else { min64(x.c,(x.g-x.f)/x.d) };
     let price = if x.a == 0u64 || x.d == 0u64 { x.b } else {
-        if x.a == 1u64 { x.b-k*x.e } else {
-            ratios(x.b,scaled_power((10000u64-x.e)*100000000000000u64,k),1000000000000000000u64)
+        if x.a == 1u64 { x.b-elapsed_periods(x)*x.e } else {
+            ratios(x.b,scaled_power((10000u64-x.e)*100000000000000u64,elapsed_periods(x)),1000000000000000000u64)
         }
     };
     let variable = ceil_ratio(x.h*x.h,x.i,100000000000u64);
