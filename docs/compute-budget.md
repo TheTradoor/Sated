@@ -21,7 +21,7 @@ The same source on the separate v3 target improves primary compute-budget mean f
 
 ## Reproduction
 
-The merged predecessor's [successful Solana job](https://github.com/TheTradoor/Sated/actions/runs/51048570182) and [paired v2 artifact](https://github.com/TheTradoor/Sated/actions/runs/51048570182/artifacts/17544000622) supply the unchanged Rootbit control and both frozen corpora. The local candidate replay uses the same Rootbit ELF, oracle, LiteSVM 0.18.1 runner and platform-tools v1.57. Each recorded CU value covers an accepted transaction whose six output words the runner checks. Replace this paragraph with the current-head artifact link after CI publishes it.
+The [successful current-head Solana job](https://github.com/TheTradoor/Sated/actions/runs/51059130120) and [paired v2 artifact](https://github.com/TheTradoor/Sated/actions/runs/51059130120/artifacts/17547981041) rebuild the candidate and reuse the unchanged Rootbit control and both frozen corpora. The job uses the pinned Rootbit and oracle revisions, LiteSVM 0.18.1 and platform-tools v1.57. Each CU value covers an accepted transaction whose six output words the runner checks. The artifact ZIP reports SHA-256 `a2b6bea90915272d12a754a9677732e9063231f4cb5a41afcfe82aae6a98042b`.
 
 ```sh
 python -m sated build examples/solana/finance.sated dispatch --target sbpf-v2 --first-tag 9 --leaf-tag 11 --return-limit 2 -o finance.so
