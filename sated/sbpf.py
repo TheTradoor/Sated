@@ -10,6 +10,7 @@ from .native import Emitter
 from .native_values import c_symbol, ctype, declarations
 from .native_wide import WIDE_SCALARS
 from .sbpf_dispatch import balanced_cases, bounded_arms, fits_call_budget, small_arm
+from .sbpf_returns import local_returns
 from .sbpf_division import WIDE_DIVISION
 from .runtime import CALL_BUDGET
 from .syntax import MAX_INTEGER, SatedError
@@ -272,7 +273,7 @@ def emit_sbpf(functions, entry, *, version=3, first_tag=None):
     return "\n".join(parts)
 
 
-def link_sbpf(source, root, work, *, symbol_map=False, version=3):
+def link_sbpf(source, root, work, *, symbol_map=False, version=3, return_limit=0):
     """Link the tracing ELF with section headers and the stripped deployment ELF."""
     llvm = root / "llvm"
     clang = llvm / "bin/clang"
@@ -290,6 +291,14 @@ def link_sbpf(source, root, work, *, symbol_map=False, version=3):
          *(["-Map=link.map"] if symbol_map else []), "-L", llvm / "lib" / target,
          "-o", "full.so", "program.o", "-lc", libs[0]],
     ]
+    if return_limit:
+        compile_asm = commands[0][:-4] + ["-S", "program.c", "-o", "program.s"]
+        if subprocess.run(compile_asm, cwd=work).returncode:
+            raise SatedError("sBPF assembly generation failed")
+        path = work / "program.s"
+        path.write_text(local_returns(path.read_text(), return_limit))
+        commands[0] = [clang, "-target", target, f"-mcpu=v{version}",
+                       "-c", "program.s", "-o", "program.o"]
     if version == 3:
         commands.append([llvm / "bin/llvm-objcopy", "--strip-sections", "full.so", "program.so"])
     for command in commands:
