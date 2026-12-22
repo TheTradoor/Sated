@@ -11,6 +11,26 @@ U128 = (1 << 128) - 1
 
 
 class MachineWords(unittest.TestCase):
+    def test_outline_scalar_accepts_only_reachable_word_helpers(self):
+        from sated.checker import load
+        from sated.sbpf import emit_sbpf
+        from sated.syntax import SatedError
+
+        functions = load("""
+            fn helper(x:u64)->u64 { x+1u64 }
+            fn other(x:u64)->u64 { x }
+            fn wide(x:u128)->u64 { x.u64 }
+            fn entry(x:u64)->u64 { wide(helper(x).u128) }
+        """)
+        entry = functions["entry"]
+        source = emit_sbpf(functions, entry, version=2, outline_scalar="helper")
+        self.assertIn("__attribute__((noinline)) uint64_t sated_fn_helper(", source)
+        for target in ("other", "wide", "entry", "missing"):
+            with self.subTest(target=target), self.assertRaises(SatedError):
+                emit_sbpf(functions, entry, version=2, outline_scalar=target)
+        with self.assertRaises(SatedError):
+            emit_sbpf(functions, entry, outline_scalar="helper")
+
     def test_guarded_ratio_requires_identical_checked_operands(self):
         from sated.checker import load
         from sated.sbpf import guarded_word_ratio
