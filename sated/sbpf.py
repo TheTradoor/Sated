@@ -127,7 +127,7 @@ def abi_fields(functions, ty, at):
     raise SatedError("sBPF ABI expects u64, u128 or flat records of these integers", at)
 
 
-def emit_sbpf(functions, entry, *, version=3, specialize_selector=False):
+def emit_sbpf(functions, entry, *, version=3, first_tag=None):
     inputs = [abi_fields(functions, ty, token) for token, ty in entry.params]
     outputs = abi_fields(functions, entry.returns, entry.name)
     reachable = {}
@@ -196,18 +196,14 @@ def emit_sbpf(functions, entry, *, version=3, specialize_selector=False):
             values.append(value)
         args.append(values[0] if fields[0][0] is None else f"({ctype(ty)}){{{', '.join(values)}}}")
 
-    def emit_path(name, body, attribute, *, admitted=False, selector=None):
+    def emit_path(name, body, attribute, *, admitted=False):
         # Keep all Sated contracts, local evaluation and budget accounting in each path.
         path = replace(entry, name=replace(entry.name, text="::" + name), body=body,
                        requires=() if admitted else entry.requires)
         parts.append("static __attribute__((always_inline)) inline " + emitter(types, path.returns, metered=metered).function(path))
-        arguments = ", ".join(args)
-        if selector is not None:
-            word, tag = selector
-            arguments = arguments.replace(word, f"UINT64_C({tag})")
         code = [f"static __attribute__(({attribute})) uint64_t {name}(uint64_t *buf) {{",
                 f"  SatedContext ctx = {{.remaining = {CALL_BUDGET}}};",
-                f"  {ctype(path.returns)} result = sated_fn_{c_symbol(path.name.text)}({arguments});",
+                f"  {ctype(path.returns)} result = sated_fn_{c_symbol(path.name.text)}({', '.join(args)});",
                 "  if (ctx.status) return 1;"]
         index = 12
         for field, field_type in outputs:
@@ -235,6 +231,8 @@ def emit_sbpf(functions, entry, *, version=3, specialize_selector=False):
             if word and rhs.ty == "u64":
                 condition = f"{word} == UINT64_C({int(rhs.at.text.partition('u')[0])})"
     plan = bounded_arms(entry, word_at)
+    if first_tag is not None and (plan is None or first_tag not in plan[2]):
+        raise SatedError("--first-tag requires a tag in the bounded dispatch range", entry.name)
     # A Solana loader serializes flags as 0/1. A packed test of duplicate
     # marker and writable byte costs less in a large bounded dispatcher.
     metadata = ("(buf[1] & UINT64_C(0x00ff00ff)) != UINT64_C(0x000100ff)" if plan else
@@ -246,20 +244,21 @@ def emit_sbpf(functions, entry, *, version=3, specialize_selector=False):
     if plan:
         parts.insert(0, "#define SATED_SHARED_RATIOS 1")
         word, hot, arms = plan
+        if first_tag is not None:
+            hot = first_tag
         names = {}
         cold = []
         for tag, arm in arms.items():
-            key = tag if specialize_selector else id(arm)
+            key = id(arm)
             if key not in names:
                 names[key] = f"sated_arm_{tag}"
                 inline = arm is arms[hot] or small_arm(functions[arm.at.text], limit=160 if version == 2 else 80)
-                emit_path(names[key], arm, "always_inline" if inline else "noinline,minsize", admitted=True,
-                          selector=(word, tag) if specialize_selector else None)
+                emit_path(names[key], arm, "always_inline" if inline else "noinline,minsize", admitted=True)
             if tag != hot:
                 cold.append((tag, names[key]))
         parts.append("static __attribute__((always_inline)) inline uint64_t sated_dispatch_rest(uint64_t *buf) {\n  "
                      + balanced_cases(word, cold, hot) + "\n}")
-        lines.append(f"  if ({word} == UINT64_C({hot})) return {names[hot if specialize_selector else id(arms[hot])]}(buf);")
+        lines.append(f"  if ({word} == UINT64_C({hot})) return {names[id(arms[hot])]}(buf);")
         lines.append("  return sated_dispatch_rest(buf);")
     elif condition:
         emit_path("sated_path_first", yes, "always_inline")
@@ -302,11 +301,11 @@ def link_sbpf(source, root, work, *, symbol_map=False, version=3):
         shutil.copyfile(work / "full.so", work / "program.so")
 
 
-def build_sbpf(functions, entry, output, platform, *, version=3):
+def build_sbpf(functions, entry, output, platform, *, version=3, first_tag=None):
     if any(output.resolve() == source or (output.exists() and output.samefile(source))
            for source in functions.sources):
         raise SatedError("choose an output different from the source file")
-    source = emit_sbpf(functions, entry, version=version)
+    source = emit_sbpf(functions, entry, version=version, first_tag=first_tag)
     root = Path(platform or os.environ.get("SATED_PLATFORM_TOOLS", "")).resolve()
     with tempfile.TemporaryDirectory(prefix=".sated-sbpf-", dir=output.parent) as tmp:
         work = Path(tmp).resolve()

@@ -43,6 +43,18 @@ fn main() {
         }
     };
     let rw = || vec![AccountMeta::new(key, false)];
+    if args[1] == "--wrap-add" {
+        let max = u64::MAX;
+        for a in [0, 1, 2, 1 << 63, max - 1, max] {
+            for b in [0, 1, 2, max - a, (max - a).saturating_add(1), max] {
+                let input = [a.to_le_bytes(), b.to_le_bytes()].concat();
+                run(&format!("wrap_add({a},{b})"), pid, 8, rw(), input,
+                    Some(a.wrapping_add(b).to_le_bytes().to_vec()));
+            }
+        }
+        println!("{count} checked modular word sums");
+        return;
+    }
     if args[1] == "--reserve" {
         let amounts = [0, 1, 5, 12, u64::MAX - 1, u64::MAX];
         for available in amounts {

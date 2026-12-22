@@ -2,20 +2,20 @@
 
 ## Checkpoint
 
-Branch `perf/modular-word-add` starts at [15ff9da](https://github.com/TheTradoor/Sated/commit/15ff9da283f7ed01d554ec7ea44e504af6995268). Use the previous [six-sweep experiment](docs/selector-specialization.md) as the control.
+[PR #33](https://github.com/TheTradoor/Sated/pull/33), branch `perf/modular-word-add`, starts at [15ff9da](https://github.com/TheTradoor/Sated/commit/15ff9da283f7ed01d554ec7ea44e504af6995268). [Experiment revision 0dd8771](https://github.com/TheTradoor/Sated/commit/0dd877124d48835d2e9077cfbe5cf100b70fec8f) contains the independent control and candidate replay.
 
 ## Changes
 
-Compare explicit modulo-2^64 addition against the guarded wrap helper used in leader priority and compute budget. Separately measure accumulating nonnegative priority-cost terms in u128 before checked narrowing. The candidate generator applies each source change to the same complete finance example. A Lean theorem checks the guarded and modular word sums.
+Ship the six-sweep finance build using explicit modular addition, native checked high-word multiplication on sBPF v2, and the generic bounded-dispatch build option `--first-tag`. Update the v3 example ELF digest after rebuilding the changed source. Add the word-sum equivalence proof and direct VM boundary tests. The [report](docs/modular-finance.md) links all raw evidence, source revisions, build commands and [per-operation scores](docs/modular-finance-results.csv).
 
 ## Verification
 
-Built all three ELFs locally with pinned Anza v1.57. The 9,760-byte control matched the previous six-sweep ELF byte for byte. The two modified binaries each measured 9,688 bytes. The Sated interpreter checked zero, maximum, exact-wrap and adjacent operands in both source versions. The current-head Solana workflow runs the locked paired replay on both seeds, rejection/rollback tests and the Lean audit.
+The Solana CI experiment rebuilt the control and two candidates, checked 1,886 edge/rollback transactions per build, ran the Lean axiom audit and replayed both seeds for every build on the locked runner. Independently compared all baseline winning pairs, source inputs and Rootbit logs, reproduced 90 summary rows and matched all three local ELFs. Ran the documented CLI command locally and matched the promoted 9,688-byte ELF byte for byte. Production v2 CI uses that same entry, 36 direct word-sum transactions, all six per-operation sweep gates and the existing fixed-scale, wide arithmetic and rollback suites. See the [final PR checks](https://github.com/TheTradoor/Sated/pull/33/checks).
 
 ## Blockers
 
-Nine operations still have losses. Sated's ELF exceeds Rootbit's by 1,384 bytes. The [private website](https://sated-language.bollish-eth.chatgpt.site) returned HTTP 401 and this account has no editable Sated project. No deployment was made. The site editor should add the v2 build option to the Solana setup page and publish the paired comparison, including all losses and both ELF sizes, on the Solana benchmark page using the [named artifact](https://github.com/TheTradoor/Sated/actions/runs/50925535079/artifacts/17492271840). Preserve owner-only access.
+Eight operations still have losses. Sated's 9,688-byte ELF exceeds Rootbit by 1,296 bytes. The [private site](https://sated-language.bollish-eth.chatgpt.site) returned HTTP 401 and this account has no editable Sated project. No deployment was made. Update the Solana build and benchmark pages with the `--first-tag 9` invocation, six sweeps, remaining losses, both seeds and sizes from the [measured artifact](https://github.com/TheTradoor/Sated/actions/runs/50955655110/artifacts/17505145375), preserving site access settings.
 
 ## Next
 
-Check the six measured summaries and all previously winning pairs. Promote only a candidate that preserves six sweeps and improves or matches production mean and P95 on both corpora. Link the raw evidence and report ELF sizes and remaining losses.
+Profile rent transition on each seed. Test factoring the effective rent rate `x.e*x.f` once before applying it to the two account sizes. Verify the checked products at maximum accepted lengths, rate and multiplier, and verify rejected transactions leave the account unchanged. Replay both complete corpora. Accept a seventh sweep only if all existing strict wins survive and neither aggregate mean nor P95 rises. Record ELF size and all remaining losses.

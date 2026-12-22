@@ -29,7 +29,7 @@ static __attribute__((always_inline)) inline uint64_t sated_checked_word_product
         if (overflow) *status = 1;
         return value;
     }
-#if SATED_SBPF_V2 && SATED_HIGH_PRODUCT_CHECK
+#if SATED_SBPF_V2
     // The unsigned product fits a word exactly when its high word is zero.
     uint64_t high = (uint64_t)(((SatedU128)a * b) >> 64);
     __asm__("" : "+r"(high));
