@@ -26,34 +26,32 @@ SPLIT = """fn fraction40(a:u64, b:u64, d:u64)->u64 {
 """
 
 
-def claim_source(base, mode):
-    if mode == "control":
-        return base
-    assert base.count(REFUND) == 1
-    refund = REFUND
-    payout = "ratios(x.a,x.d,x.b)"
-    if mode in ("split", "both", "bounded"):
-        refund = "if x.b < 1099511627776u64 { fraction40(x.a,x.b-x.c,x.b) } else { " + REFUND + " }"
-        base = base.replace("fn claim(", SPLIT + "fn claim(")
-    if mode == "both":
-        payout = ("if x.b < 1099511627776u64 { x.a*(x.d/x.b) + fraction40(x.a,x.d%x.b,x.b) } "
-                  "else { ratios(x.a,x.d,x.b) }")
-    if mode == "simple":
-        refund = "ratios(x.a,x.b-x.c,x.b)"
-    if mode != "bounded":
-        refund = "if x.c == x.b { 0u64 } else { " + refund + " }"
-    if mode == "endpoints":
-        refund = "if x.c == 0u64 { x.a } else { " + refund + " }"
-    return base.replace(REFUND, refund).replace("Output(1u64, ratios(x.a,x.d,x.b),",
-                                                "Output(1u64, " + payout + ",")
-
-
 def build(base, mode, platform, out):
     with TemporaryDirectory() as tmp:
         source = Path(tmp, "finance.sated")
-        source.write_text(claim_source(base, mode))
+        source.write_text(base)
         functions = load_project(source)
         emitted = emit_sbpf(functions, functions["dispatch"], version=2, first_tag=9, leaf_tag=11)
+    # For a 24-bit low digit, a high word below 2^24 gives a word-sized
+    # prefix. A divisor at most 2^40 keeps the appended remainder in a word.
+    width = 20 if mode == "digit20" else 24
+    cutoff = 64 - width
+    guard = (f"d <= (UINT64_C(1) << {cutoff}) && hi < (UINT64_C(1) << {width})")
+    if mode == "high-first":
+        guard = "hi < (UINT64_C(1) << 24) && d <= (UINT64_C(1) << 40)"
+    shift = f"""if ({guard}) {{
+            uint64_t top = (hi << {cutoff}) | (lo >> {width});
+            uint64_t q = top / d;
+            uint64_t rest = (sated_word_remainder(top, d) << {width}) | (lo & ((UINT64_C(1) << {width}) - 1));
+            return (q << {width}) | (rest / d);
+        }}
+        """
+    before = "if (hi <= mask) {"
+    if mode == "early":
+        before = "if (d <= mask) {"
+    if mode != "baseline":
+        assert emitted.count(before) == 1
+        emitted = emitted.replace(before, shift + before)
     link_sbpf(emitted, platform, out, version=2, return_limit=2)
 
 
@@ -89,7 +87,7 @@ def main():
         parser.add_argument(key, type=lambda x: Path(x).resolve())
     args = parser.parse_args()
     base = Path("examples/solana/finance.sated").read_text()
-    for name in ("control", "guard", "simple", "endpoints", "split", "bounded", "both"):
+    for name in ("baseline", "digit24", "digit20", "early", "high-first"):
         out = args.output / name
         out.mkdir(parents=True)
         build(base, name, args.platform, out)
