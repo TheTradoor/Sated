@@ -19,6 +19,14 @@ def cases(candidate, oracle):
             if balance < top:
                 w[term] += 1
                 yield tuple(w)
+    # Individual liabilities fit but their sum can exhaust a balance or
+    # exceed one word. Exercise both balances and the equality boundary.
+    for liabilities in ((7, 2, 3, 2), (7, 2, 3, 3), (7, 3, 5, 0),
+                        (top, top - 2, 1, 1), (top, top - 2, 2, 1),
+                        (top, top, top, top)):
+        funded = (9, 1, 2, 3)
+        yield (10, *liabilities, *funded, 0)
+        yield (10, *funded, *liabilities, 0)
     # Rent uses two lengths, one rate and a multiplier of one or two. Compare
     # both sides of the exemption boundary and reject each invalid field.
     max_len, max_rate = 10_485_760, (1 << 32) - 1

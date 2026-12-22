@@ -2,15 +2,15 @@
 
 ## Checkpoint
 
-[PR #36](https://github.com/TheTradoor/Sated/pull/36), branch `perf/local-returns`, starts at [46083e3](https://github.com/TheTradoor/Sated/commit/46083e378864ac6acb286885737d50b831f0c378). [Experimental commit](https://github.com/TheTradoor/Sated/commit/a9d105b7068fddeb4d99ef46df58a39b15b10236) and [raw replay](https://github.com/TheTradoor/Sated/actions/runs/50982542210/artifacts/17516485172).
+Branch `perf/vault-coverage` starts at [ca2f1c8](https://github.com/TheTradoor/Sated/commit/ca2f1c80e08d635f713d68f926b2ee3c421cadf9). The complete production dispatcher wins seven operations. Vault costs 59 CU versus 50 across the primary corpus.
 
 ## Changes
 
-Promote the smallest complete dispatcher that wins all rent pairs and retains every previous win. Select the rent tag in its subtree and duplicate short terminal sequences after register allocation. Production CI now requires seven complete operation wins on both seeds and checks the selected ELF digest. The new Lean theorem proves the eligibility change for every admitted size and balance, including a zero rate. [Build instructions and results](docs/local-returns.md).
+Compare sequential and interleaved debits against checked liability sums and widened sums in three complete-dispatcher layouts. Trace the same admitted vault transaction in both reference lanes. Add twelve oracle cases for cumulative underflow, exact exhaustion and liability totals above a word. Prove that three sequential debit guards are equivalent to checking their total against the balance.
 
 ## Verification
 
-Ran all five complete ELFs through 1,956 VM edge and rejection transactions each in the pinned Solana experiment. Verified the raw artifact digest, all five independent local ELFs, both exact corpora, Rootbit bytes and every reference CU observation. Ran `python tools/audit_finance_replays.py modular-ci/wrap returns-ci` and reproduced 150 per-operation and pooled rows. Ran the documented CLI build locally and matched the 9,736-byte pair ELF. Rebuilt the 10,008-byte v3 ELF and updated its digest. Ran local sBPF and guide tests and compiled FixedScale.lean with trust level zero, warnings as errors. The first production CI axiom check rejected Classical.choice in the eligibility proof. Replaced the arithmetic tactic with natural-number cancellation and constructive disjunction reordering, then ran the repository axiom parser on every fixed-scale theorem. The eligibility proof now uses only propext. Other backend suites run in [current-head CI](https://github.com/TheTradoor/Sated/pull/36/checks).
+Built twelve complete ELFs with Anza platform-tools v1.57. The control matched the production 9,736-byte ELF byte for byte. The experiment runs both complete corpora and the expanded rollback suite. Per-operation scores and paired preservation are pending the transaction audit.
 
 ## Blockers
 
@@ -18,4 +18,4 @@ Seven operations still have losses. Primary totals are 70,518 wins, 215 ties and
 
 ## Next
 
-Profile the nine-CU vault coverage deficit (59 versus 50 CU on every primary pair) in the seven-operation build. Compare the tag path and the six checked subtractions against Rootbit using matched traces. Try eliminating redundant branches in the subtraction chain while preserving rejection and unchanged account bytes on underflow at each position. Promote only if vault wins every input on both seeds, previous winners survive and pooled mean and P95 hold or improve. Publish code size and every operation.
+Audit the raw per-transaction logs and traces. Promote only if every vault input wins on each seed, all earlier winners survive and pooled mean and P95 hold or improve. Otherwise publish the evidence and next experiment.

@@ -615,4 +615,10 @@ theorem rent_eligibility (oldSize newSize rate oldBalance newBalance : Nat) :
     rw [eq]
     exact or_left_comm
 
+/-- Sequential checked debits succeed exactly when their total fits the balance. -/
+theorem vault_debits (balance x y z : Nat) :
+    (x ≤ balance ∧ y ≤ balance - x ∧ z ≤ balance - x - y ↔ x + y + z ≤ balance) ∧
+    balance - x - y - z = balance - (x + y + z) := by
+  omega
+
 end Sated.FixedScale
