@@ -375,7 +375,8 @@ class MachineWords(unittest.TestCase):
                       "        uint64_t lo, uint64_t hi, uint64_t d, uint64_t dl)",
                       WIDE_DIVISION)
         self.assertIn("uint64_t dl = (uint32_t)d;", WIDE_DIVISION)
-        self.assertEqual(WIDE_DIVISION.count(", dl\n#endif\n        );"), 2)
+        self.assertIn("sated_quotient_digit(hi, next, d, dh, dl, &rest)", WIDE_DIVISION)
+        self.assertIn("sated_quotient_digit(rest, lo & mask, d, dh, dl, 0)", WIDE_DIVISION)
         self.assertIn("#else\n        (uint32_t)d;\n#endif", WIDE_DIVISION)
 
     def test_budget_elision_counts_folds_and_eager_calls(self):
