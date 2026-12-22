@@ -12,7 +12,7 @@ from .native_wide import WIDE_SCALARS
 from .sbpf_dispatch import balanced_cases, bounded_arms, fits_call_budget, small_arm
 from .sbpf_returns import (bounded_word_ranges, constant_terminal_tails,
                            direct_boolean_stores, direct_stack_offsets, local_returns,
-                           ordered_selector_pairs, preferred_selector_fallbacks,
+                           preferred_selector_fallbacks,
                            record_result_returns, saturating_boolean_stores)
 from .sbpf_division import WIDE_DIVISION
 from .runtime import CALL_BUDGET
@@ -382,7 +382,6 @@ def link_sbpf(source, root, work, *, symbol_map=False, version=3, return_limit=0
         path = work / "program.s"
         assembly = local_returns(path.read_text(), return_limit)
         if version == 2:
-            assembly = ordered_selector_pairs(assembly)
             assembly = preferred_selector_fallbacks(assembly)
             assembly = record_result_returns(assembly)
             assembly = constant_terminal_tails(assembly)

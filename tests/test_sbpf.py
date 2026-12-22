@@ -65,19 +65,6 @@ class MachineWords(unittest.TestCase):
         self.assertEqual(direct_boolean_stores(shared), shared)
         self.assertEqual(direct_boolean_stores(branching), branching)
 
-    def test_ordered_selector_pair_keeps_both_fast_arms(self):
-        from sated.sbpf_returns import ordered_selector_pairs
-
-        assembly = ("entrypoint:\n\tjsgt r2, 2, .LBB0_4\n"
-                    "\tjeq r2, 1, .LBB0_3\n\tjne r2, 2, .LBB0_9\n"
-                    "\tmov64 r0, 2\n.LBB0_3:\n\tmov64 r0, 1\n"
-                    ".LBB0_4:\n\texit\n.LBB0_9:\n\tmov64 r0, 9\n")
-        optimized = ordered_selector_pairs(assembly)
-        self.assertIn("jeq r2, 1, .LBB0_3\n\tjeq r2, 2, +2\n", optimized)
-        self.assertIn("jsgt r2, 2, .LBB0_4\n\tja .LBB0_9", optimized)
-        other = assembly.replace("jsgt r2, 2", "jgt r2, 2")
-        self.assertEqual(ordered_selector_pairs(other), other)
-
     def test_preferred_selector_skips_its_adjacent_fallback(self):
         from sated.sbpf_returns import preferred_selector_fallbacks
 

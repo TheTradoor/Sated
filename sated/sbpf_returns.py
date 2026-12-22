@@ -9,32 +9,6 @@ TERMINAL_INSTRUCTION = re.compile(
     r"mov64 r\d+, (?:-?\d+|r\d+)|exit)")
 
 
-def ordered_selector_pairs(assembly):
-    """Keep two adjacent preferred selector arms ahead of their range fallback."""
-    lines = assembly.splitlines(keepends=True)
-    instructions = [i for i, line in enumerate(lines)
-                    if line.strip() and not line.lstrip().startswith("#")
-                    and not line.strip().endswith(":")]
-    for offset in range(len(instructions) - 2):
-        slots = instructions[offset:offset + 3]
-        high = re.fullmatch(r"(\s*)jsgt (r\d+), (\d+), (\.LBB\d+_\d+)\s*", lines[slots[0]])
-        first = re.fullmatch(r"\s*jeq (r\d+), (\d+), (\.LBB\d+_\d+)\s*", lines[slots[1]])
-        reject = re.fullmatch(r"\s*jne (r\d+), (\d+), (\.LBB\d+_\d+)\s*", lines[slots[2]])
-        if not all((high, first, reject)):
-            continue
-        register, first_tag, second_tag = first.group(1), int(first.group(2)), int(high.group(3))
-        if (high.group(2) != register or reject.group(1) != register
-                or int(reject.group(2)) != second_tag or first_tag + 1 != second_tag):
-            continue
-        indent = high.group(1)
-        ending = "\n" if lines[slots[2]].endswith("\n") else ""
-        lines[slots[0]] = f"{indent}jeq {register}, {first_tag}, {first.group(3)}\n"
-        lines[slots[1]] = f"{indent}jeq {register}, {second_tag}, +2\n"
-        lines[slots[2]] = (f"{indent}jsgt {register}, {second_tag}, {high.group(4)}\n"
-                           f"{indent}ja {reject.group(3)}{ending}")
-    return "".join(lines)
-
-
 def preferred_selector_fallbacks(assembly):
     """Skip a two-test fallback when its adjacent preferred tag is known."""
     lines = assembly.splitlines(keepends=True)

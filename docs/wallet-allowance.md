@@ -57,5 +57,8 @@ The expected SHA-256 is
 Both replays use the locked LiteSVM 0.18.1 runner, identical transaction bytes
 and account state, the unchanged Rootbit ELF and seeds 350035 and 3763404382.
 The runner checks all six oracle output words before recording CU. The
-[per-operation CSV](compute-budget-results.csv) records every mean,
-nearest-rank P95 and paired verdict under `wallet-direct-store`.
+[per-operation CSV](wallet-subtree-results.csv) includes all fourteen operations
+and pooled results for both seeds. Compared with the preceding dispatcher, the
+input-fee and output-fee swaps cost 5 and 4 additional CU respectively.
+Remove liquidity saves 1 CU. Receipt claim retains its verdict counts, with a
+slightly higher mean on each seed.
