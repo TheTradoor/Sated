@@ -10,7 +10,7 @@ Compare sequential and interleaved debits against checked liability sums and wid
 
 ## Verification
 
-Built twelve complete ELFs with Anza platform-tools v1.57. The control matched the production 9,736-byte ELF byte for byte. Compiled FixedScale.lean with Lean 4.19.0 at trust level zero and checked the new theorem with #print axioms. The direct natural-number proof uses only propext. The experiment runs both complete corpora and the expanded rollback suite. Per-operation scores and paired preservation are pending the transaction audit.
+Built twelve complete ELFs with Anza platform-tools v1.57. The control matched the production 9,736-byte ELF byte for byte. Compiled FixedScale.lean with Lean 4.19.0 at trust level zero and checked the new theorem with #print axioms. The direct natural-number proof uses only propext. The experiment runs both complete corpora and the expanded rollback suite. All 24 full-seed replays completed in the first run. Register tracing the sectionless Rootbit ELF failed after those runs. Keep its unchanged ELF and locked metering, collect the Sated register trace and reconstruct the Rootbit accepted path from its disassembly and the same input. Repeat the complete replay to archive both lanes.
 
 ## Blockers
 

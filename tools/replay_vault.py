@@ -110,8 +110,13 @@ def main():
 
 
     control = args.output / "sequential-9-11" / "program.so"
-    for impl, elf in (("sated", control), ("rootbit", args.baseline / "bin/rootbit/full.so")):
-        trace_vault(args.baseline, impl, elf, args.runners, args.output / f"vault-{impl}.csv")
+    trace_vault(args.baseline, "sated", control, args.runners, args.output / "vault-sated.csv")
+    # Rootbit's deployed ELF has no section table. Preserve its bytes and
+    # disassemble the exact measured file for the accepted entry-to-exit path.
+    with (args.output / "rootbit-disassembly.txt").open("w") as stream:
+        subprocess.run([args.platform / "llvm/bin/llvm-objdump", "-d",
+                        args.baseline / "bin/rootbit/full.so"], stdout=stream, check=True)
+
 
 
 if __name__ == "__main__":
