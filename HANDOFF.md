@@ -2,22 +2,22 @@
 
 ## Checkpoint
 
-Branch `perf/budget-bounds` starts at [df909e8](https://github.com/TheTradoor/Sated/commit/df909e8ddeed68694d109af2fd3a1e121bc917ee).
+[PR 41](https://github.com/TheTradoor/Sated/pull/41), branch `perf/budget-bounds`, starts at [df909e8](https://github.com/TheTradoor/Sated/commit/df909e8ddeed68694d109af2fd3a1e121bc917ee).
 
 ## Changes
 
-Separate fixed, capped and rounded compute-budget modes. Keep validation and wrapping behavior. Use the tag range midpoint for the first v2 dispatcher split and keep common instructions on their branches in the v2 optimizer. Add fourteen boundary vectors and a Lean fee saturation theorem.
+Split the compute-budget tip paths, preserve the checked and modulo operations, and specialize the saturated output. Change general v2 dispatcher splitting and LLVM branch simplification. Add fourteen oracle edge vectors and an axiom-free proof of the fee saturation property.
 
 ## Verification
 
-The public CLI matches the selected local v2 ELF byte for byte. Both complete local replays passed with 76,066 primary and 76,057 independent strict wins, zero prior wins lost. Both v2 and v3 passed 2,008 VM account transactions each. Current-head cross-target CI and final evidence publication pending.
+The public CLI reproduced the selected 9,776-byte ELF. The locked decisions runner matched both reference logs byte for byte. Both full local replays passed with 78,793 and 78,765 strict wins and zero previous winning pairs lost. Both targets passed 2,008 VM account transactions each. Lean 4.19.0 checked 24 fixed-scale theorems at trust level zero with the repository axiom allowlist. The first CI attempt found an unwanted axiom in the new proof. A constructive proof now passes the local audit. See the [reproduction commands and per-operation evidence](docs/compute-budget.md) and [current-head CI](https://github.com/TheTradoor/Sated/pull/41/checks) for cross-target results.
 
 ## Blockers
 
-Primary has 63 ties and 66,528 losses. Independent has 80 ties and 66,502 losses. Rootbit is 1,328 bytes smaller. Receipt P95 is 173 against Rootbit at 169 on the primary seed.
+Seed 350035 has 88 ties and 61,119 losses. Seed 3763404382 has 79 ties and 61,156 losses. Sated is 1,384 bytes larger than Rootbit. Fee-schedule P95 is 508 versus 358 CU on the primary seed.
 
-The [private website](https://sated-language.bollish-eth.chatgpt.site) returned HTTP 401 and this account has no editable Sated project. No deployment was possible. Update the Solana build and benchmark pages with the new ELF size, both seeds, the production command and per-operation results in the [prepared-divisor report](docs/prepared-divisor.md). Preserve private access.
+The [private site](https://sated-language.bollish-eth.chatgpt.site) returned HTTP 401 and the editable project list contains no Sated site. No site build or deployment ran. Update the Solana build and benchmark pages with the selected v2 build, both seed rows, ELF size and per-operation evidence from the [report](docs/compute-budget.md) while retaining private access.
 
 ## Next
 
-Audit the final CI raw logs against the local experiment, including per-operation P95 and both ELF sizes. Merge only when all current-head checks pass.
+Trace fixed-mode compute-budget inputs against both complete ELFs, beginning with the first opcode 12 row whose mode is 1 on seed 350035. Test a shorter mode-specific validation or saturation path. Cover invalid modes and saturating tips, then replay both seeds. Require more strict wins on each seed, zero previous wins lost and no pooled P95 regression.

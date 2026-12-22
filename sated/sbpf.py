@@ -292,8 +292,11 @@ def link_sbpf(source, root, work, *, symbol_map=False, version=3, return_limit=0
     compile_flags = [*cpu, "-O2", "-ffreestanding", "-fno-builtin", "-fno-jump-tables",
                      "-ffunction-sections", "-fdata-sections"]
     if version == 2:
-        # Keep mode-specific work on its branch in the register-limited v2 target.
-        compile_flags.extend(["-mllvm", "-simplifycfg-hoist-common=false"])
+        # Keep mode-specific calculations and stores on their branches. Allow
+        # short tails to be duplicated to save transfers on this metered VM.
+        compile_flags.extend(["-mllvm", "-simplifycfg-hoist-common=false",
+                              "-mllvm", "-simplifycfg-sink-common=false",
+                              "-mllvm", "-tail-dup-size=8"])
     compile_object = [*compile_flags, "-c", "program.c", "-o", "program.o"]
     if return_limit:
         compile_asm = [*compile_flags, "-S", "program.c", "-o", "program.s"]
