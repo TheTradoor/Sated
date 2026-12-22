@@ -20,7 +20,7 @@ echo "17374479d2b7d1c02a7c1ffde50cc132477544a448549f9a4e60b6682f62ae34  $out/bin
 cmp "$out/rootbit.csv" "$reference/rootbit.csv"
 python tools/score_rootbit35.py "$out" --require-overall --require-linear-fee-wins --require-fixed-fee-wins --require-wins 1 2 3 4 5 6 7 8 9 10 11 12 13 14
 python tools/profile_fee_range35.py "$out"
-"$runner/sated_accounts" "$out/bin/sated/full.so" "$edges"
+"$runner/sated_accounts" "$out/bin/sated/full.so" "$edges" --account-flags
 python -m sated build examples/solana/finance.sated proportional_shares --target sbpf-v2 -o "$out/wide/proportions.so"
 "$runner/sated_accounts" "$out/wide/proportions.so" --proportions
 python -m sated build examples/solana/finance.sated wrap_add --target sbpf-v2 -o "$out/wide/wrap_add.so"

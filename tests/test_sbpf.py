@@ -24,10 +24,10 @@ class MachineWords(unittest.TestCase):
         for target, name in ((3, "dispatch"), (2, "wrap_add")):
             with self.assertRaises(SatedError):
                 emit_sbpf(functions, functions[name], version=target, solana_entry_r0=True)
-        assembly = "entrypoint: # @entrypoint\n# %bb.0:\n  #APP\n  " + capture
+        assembly = "entrypoint: # @entrypoint\n# %bb.0:\n  #APP\n  " + capture + " r0"
         check_entry_capture(assembly)
         for bad in (assembly.replace("#APP", "mov64 r0, 1"), assembly.replace(capture, ""),
-                    assembly.replace("entrypoint:", "helper:")):
+                    assembly.replace("entrypoint:", "helper:"), assembly.replace("value r0", "value r6")):
             with self.assertRaises(SatedError):
                 check_entry_capture(bad)
 

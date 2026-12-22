@@ -518,7 +518,7 @@ static __attribute__((always_inline)) inline int sated_invalid_account_flags(uin
         # Agave creates a fresh zeroed register file before invoking a program.
         # Bind the initial value and order all buffer accesses after the capture.
         lines[1:1] = ['  register uint64_t success __asm__("r0");',
-                      '  __asm__ volatile ("# sated entry value" : "=r"(success), "+r"(buf) : : "memory");']
+                      '  __asm__ volatile ("# sated entry value %0" : "=r"(success), "+r"(buf) : : "memory");']
     if plan:
         parts.insert(0, "#define SATED_SHARED_RATIOS 1")
         word, hot, arms = plan
@@ -565,7 +565,7 @@ def check_entry_capture(assembly):
     for line in assembly.splitlines():
         if not in_entry:
             in_entry = line.partition("#")[0].strip() == "entrypoint:"
-        elif line.strip() == "# sated entry value":
+        elif line.strip() == "# sated entry value r0":
             return
         elif line.partition("#")[0].strip():
             break
