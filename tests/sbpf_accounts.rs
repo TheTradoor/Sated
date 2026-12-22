@@ -43,6 +43,25 @@ fn main() {
         }
     };
     let rw = || vec![AccountMeta::new(key, false)];
+    if args[1] == "--proportions" {
+        let max = u64::MAX;
+        for d in [0u64, 1, 2, (1 << 40) - 1, 1 << 40, (1 << 63) - 1, 1 << 63, max] {
+            for a in [0, 1, d / 2, d.saturating_sub(1), d, d.saturating_add(1), max] {
+                for b in [0, 1, d, max] {
+                    for c in [0, 1, d.saturating_sub(1), d, d.saturating_add(1), max] {
+                        let ratio = |x| (u128::from(a) * u128::from(x))
+                            .checked_div(u128::from(d)).and_then(|v| u64::try_from(v).ok());
+                        let input = [a, b, c, d].iter().flat_map(|v| v.to_le_bytes()).collect();
+                        let expected = ratio(b).zip(ratio(c))
+                            .map(|(x,y)| [x.to_le_bytes(), y.to_le_bytes()].concat());
+                        run(&format!("proportions({a},{b},{c},{d})"), pid, 16, rw(), input, expected);
+                    }
+                }
+            }
+        }
+        println!("{count} checked two-output proportion transactions");
+        return;
+    }
     if args[1] == "--wrap-add" {
         let max = u64::MAX;
         for a in [0, 1, 2, 1 << 63, max - 1, max] {

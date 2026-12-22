@@ -384,6 +384,47 @@ static __attribute__((always_inline)) inline uint64_t sated_muldiv_word(
 
 #endif
 
+#if SATED_SBPF_V2
+static __attribute__((always_inline)) inline uint64_t sated_small_share(
+        uint64_t a, uint64_t b, uint64_t d, uint64_t unit) {
+    uint64_t q = (b * unit) >> 24;
+    // Here b <= d < 2^40. The underestimate is below b/2^24 + 1,
+    // so the true residual fits in a word even if both products wrap.
+    return q + (a*b - q*d)/d;
+}
+
+static __attribute__((always_inline)) inline uint64_t sated_wide_share(
+        uint64_t a, uint64_t b, uint64_t d, uint64_t multiplier) {
+    uint64_t q = ((SatedU128)b * multiplier) >> 64;
+    // Truncating the shared multiplier loses less than one quotient unit.
+    if (!(d >> 63)) return q + (a*b - q*d >= d);
+    return q + ((SatedU128)(q+1)*d <= (SatedU128)a*b);
+}
+
+static __attribute__((always_inline)) inline uint64_t sated_proportions(
+        uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t *second, int *status) {
+    if (!d || a > d || c > d) {
+        uint64_t first = sated_muldiv_word(a, b, 0, d, status);
+        if (!*status) *second = sated_muldiv_word(a, c, 0, d, status);
+        return first;
+    }
+    if (d < (UINT64_C(1) << 40)) {
+        uint64_t unit = (a << 24) / d;
+        *second = c ? sated_small_share(a, c, d, unit) : 0;
+        uint64_t r = sated_word_remainder(b, d);
+        return (b/d)*a + sated_small_share(a, r, d, unit);
+    }
+    if (a == d) {
+        *second = c;
+        return b;
+    }
+    uint64_t multiplier = sated_div_pair(0, a, d);
+    uint64_t first = sated_wide_share(a, b, d, multiplier);
+    *second = sated_wide_share(a, c, d, multiplier);
+    return first;
+}
+#endif
+
 static __attribute__((always_inline)) inline SatedU128 sated_div_u128(SatedU128 a, SatedU128 b) {
     // The caller has already checked b != 0. Keep the general wide-divisor path.
     if (b >> 64) return a / b;

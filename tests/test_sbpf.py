@@ -11,6 +11,24 @@ U128 = (1 << 128) - 1
 
 
 class MachineWords(unittest.TestCase):
+    def test_shared_ratio_lowering_matches_only_unbiased_named_operands(self):
+        from sated.checker import load
+        from sated.sbpf import paired_ratio_operands
+
+        def match(second):
+            functions = load(f"""
+                record Pair(x:u64,y:u64)
+                fn f(a:u64,b:u64,c:u64,d:u64)->Pair {{
+                    Pair((a.u128*b.u128/d.u128).u64,{second})
+                }}
+            """)
+            return paired_ratio_operands(functions["f"].body)
+
+        self.assertEqual(match("(a.u128*c.u128/d.u128).u64"), ("a", "b", "c", "d"))
+        for other in ("(a.u128*c.u128/b.u128).u64", "(b.u128*c.u128/d.u128).u64",
+                      "((a.u128*c.u128+1u128)/d.u128).u64", "(a.u128*(c-b).u128/d.u128).u64"):
+            self.assertIsNone(match(other))
+
     def test_basis_point_power_matches_rounded_square_steps(self):
         from sated.checker import load
         from sated.runtime import Machine
@@ -392,6 +410,7 @@ class MachineWords(unittest.TestCase):
         self.assertIn("expected a decimal u128", self.cli("check", self.file, code=2))
 
     def test_muldiv_lowering_requires_word_bounds(self):
+        from sated.sbpf_division import WIDE_DIVISION
         from sated.checker import load
         from sated.sbpf import emit_sbpf
 
@@ -404,7 +423,7 @@ class MachineWords(unittest.TestCase):
         """)
         for name, fn in functions.items():
             with self.subTest(entry=name):
-                source = emit_sbpf(functions, fn)
+                source = emit_sbpf(functions, fn).split(WIDE_DIVISION, 1)[1]
                 self.assertEqual("= sated_muldiv_word(" in source, name == "biased")
 
     def test_v2_division_prepares_the_low_divisor_digit_once(self):
