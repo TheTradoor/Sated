@@ -2,17 +2,15 @@
 
 ## Checkpoint
 
-[PR #30](https://github.com/TheTradoor/Sated/pull/30), branch `perf/finance-v35-dispatch`, starts at [9d7d339](https://github.com/TheTradoor/Sated/commit/9d7d339049a487d5ab4e9192fb6efc55684f6893). [cbb6829](https://github.com/TheTradoor/Sated/commit/cbb6829e170e8070ed17ab6bc54ab83e3108419c) contains the measured compiler. The final checkpoint adds a carry theorem, runtime checks and documentation.
+Branch `perf/coalesce-dispatch-ranges` starts at [843e0d4](https://github.com/TheTradoor/Sated/commit/843e0d4f19802f67b127eca0a853757ff2fbf878). Production results remain in the [paired v2 benchmark](docs/sbpf-v2-rootbit35.md).
 
 ## Changes
 
-Add an opt-in sBPF v2 target, unsigned high-half multiplication, checked carry and bounded decimal fast paths. Preserve the default v3 ELF and shared wide fallback. Add paired gates for mean, P95 and five complete operations across two seeds. Publish all 14 rows, both ELF sizes, fee case 9401 and the linear-mode change in the [benchmark report](docs/sbpf-v2-rootbit35.md).
+Added a standalone experiment comparing three compiler dispatch layouts. The [report](docs/dispatch-layouts.md) and [per-operation evidence](docs/dispatch-layout-results.csv) cover both joint seeds. No candidate met the vesting and no-regression criteria. Production code and proofs are unchanged.
 
 ## Verification
 
-Ran `bash tools/replay_sbpf_v2.sh` using the pinned checkouts and the existing v3 replay. The primary corpus had 50,203 wins, 315 ties and 89,482 losses. Holdout had 50,191 wins, 320 ties and 89,489 losses. Rootbit used 139.96325 CU on average on the primary seed and Sated used 132.00202. Both swaps, both liquidity operations and pump purchase passed all 100,000 paired comparisons across the two seeds. [Compiler CI evidence](https://github.com/TheTradoor/Sated/actions/runs/50925535079/artifacts/17492271840).
-
-Ran the wide arithmetic and account rejection replays, 42 carry/rollback checks, six Python sBPF tests, Lean 4.19.0 on formal/FixedScale.lean and the fixed-scale VM audit (3,705 cases, 1,462 rejected). See the [PR checks](https://github.com/TheTradoor/Sated/pull/30/checks) for the final head. Non-Solana runtime suites run in CI.
+Ran `python tools/profile_dispatch_ranges.py` with verified Anza v1.57, the pinned decisions runner and `python tools/score_rootbit35.py` on six candidate/seed combinations. Rootbit logs matched the published baseline on both seeds. Upper midpoint yielded 315 additional primary wins but raised mean CU from 132.00202 to 134.33047 and P95 from 311 to 314. Grouped and individual upper builds matched byte-for-byte. Lower midpoint lost 3,276 existing input-fee swap wins. All candidates lost every vesting pair. Each passed 1,886 transactions with sated_accounts and the oracle edge corpus. Six Python sBPF tests passed with Lean 4.19.0. An initial CI release check exposed a missing benchmark CSV in the source kit. Added documentation CSVs to its manifest and verified the guide links from an extracted kit. Full cross-target tests run in CI.
 
 ## Blockers
 
@@ -20,4 +18,4 @@ Nine operations still have losses. Sated's ELF exceeds Rootbit's by 1,384 bytes.
 
 ## Next
 
-Trace the six vesting outcomes and their instruction paths against Rootbit on both seeds. Optimize the common checked dispatch path and rerun the paired gate with operation 9 added. Accept a sixth sweep only if all existing winning pairs remain strict wins, aggregate mean and P95 hold or improve, and the arithmetic and rollback suites still pass. Record ELF size and all remaining ties and losses.
+Specialize the known selector field inside each singleton tag arm before lowering calls to freestanding C. Retain the original account and out-of-range tag checks. Rebuild the complete dispatcher and run the published primary and independent replay. Gate on a sixth strict sweep, retention of every prior winning pair, no higher overall mean or P95, and passing rollback and checked-arithmetic tests. Report ELF bytes.
