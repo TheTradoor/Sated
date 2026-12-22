@@ -21,7 +21,7 @@ The same source on the separate v3 target improves primary compute-budget mean f
 
 ## Reproduction
 
-Use the Solana job in [PR 41](https://github.com/TheTradoor/Sated/pull/41/checks). It builds Rootbit at ec5fd4d, checks the oracle at d9db059, and replays both lanes with the locked LiteSVM 0.18.1 runner and platform-tools v1.57. Each recorded CU value covers an accepted transaction whose six output words the runner checks. Set SATED_PLATFORM_TOOLS to the extracted platform toolchain directory.
+Use the [successful current-head Solana job](https://github.com/TheTradoor/Sated/actions/runs/51030207684) and its [paired v2 artifact](https://github.com/TheTradoor/Sated/actions/runs/51030207684/artifacts/17533889435). It builds Rootbit at ec5fd4d, checks the oracle at d9db059, and replays both lanes with the locked LiteSVM 0.18.1 runner and platform-tools v1.57. Each recorded CU value covers an accepted transaction whose six output words the runner checks. The artifact ZIP reports SHA-256 `07ee9554a42a5a55c5da8397782cabf98041ab8921f65eeebe9dec023d2b1e2f`. Set SATED_PLATFORM_TOOLS to the extracted platform toolchain directory.
 
 ```sh
 python -m sated build examples/solana/finance.sated dispatch --target sbpf-v2 --first-tag 9 --leaf-tag 11 --return-limit 2 -o finance.so

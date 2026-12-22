@@ -10,7 +10,9 @@ Split the compute-budget tip paths, preserve the checked and modulo operations, 
 
 ## Verification
 
-The public CLI reproduced the selected 9,776-byte ELF. The locked decisions runner matched both reference logs byte for byte. Both full local replays passed with 78,793 and 78,765 strict wins and zero previous winning pairs lost. Both targets passed 2,008 VM account transactions each. Lean 4.19.0 checked 24 fixed-scale theorems at trust level zero with the repository axiom allowlist. The first CI attempt found an unwanted axiom in the new proof. A constructive proof now passes the local audit. See the [reproduction commands and per-operation evidence](docs/compute-budget.md) and [current-head CI](https://github.com/TheTradoor/Sated/pull/41/checks) for cross-target results.
+The public CLI reproduced the selected 9,776-byte ELF. The locked decisions runner matched both reference logs byte for byte. Both full local replays passed with 78,793 and 78,765 strict wins and zero previous winning pairs lost. Both targets passed 2,008 VM account transactions each. Lean 4.19.0 checked 24 fixed-scale theorems at trust level zero with the repository axiom allowlist. The first CI attempt found an unwanted axiom in the new proof. A constructive proof now passes the local audit.
+
+All applicable [current-head CI](https://github.com/TheTradoor/Sated/actions/runs/51030207684) jobs passed. The [paired v2 artifact](https://github.com/TheTradoor/Sated/actions/runs/51030207684/artifacts/17533889435) matched the two local corpora, reference logs, Rootbit ELF, Sated ELF and Sated CU logs byte for byte. Regenerating its 30 per-operation rows reproduced the selected rows in [the published CSV](docs/compute-budget-results.csv). See the [report](docs/compute-budget.md) for reproduction commands and remaining limitations.
 
 ## Blockers
 
