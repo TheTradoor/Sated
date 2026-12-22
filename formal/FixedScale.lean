@@ -816,7 +816,7 @@ theorem priority_weighted (a b c d : Nat) (ha : a ≤ 12) (hb : b ≤ 16320)
     a*1680 ≤ gross ∧ gross < 2^64 ∧
     gross - a*1680 = a*720 + b*2400 + c*6690 + d*4800 := by
   dsimp
-  omega
+  exact ⟨by omega, by omega, by omega⟩
 
 theorem priority_pages (h : Nat) :
     max ((h+32767)/32768) 1 = (if h > 0 then (h+32767)/32768 else 1) := by

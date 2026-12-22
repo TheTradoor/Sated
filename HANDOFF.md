@@ -22,6 +22,8 @@ All three passed `tools/score_rootbit35.py` with the aggregate, ten strict opera
 
 ## Blockers
 
+The [first current-change audit](https://github.com/TheTradoor/Sated/actions/runs/51146804923/job/157956540059) rejected a dependency on Classical.choice in the priority cost proof. The replacement constructs the conjunction directly and proves its three arithmetic goals separately. The existing axiom allowlist still applies.
+
 The primary corpus still has 5,021 receipt, 2,787 exponential fee, and 10,000 vault losses. Fee P95 remains 508 versus 358 CU. The ELF exceeds Rootbit by 2,256 bytes. The [private site's](https://sated-language.bollish-eth.chatgpt.site) finance benchmark needs the new table and paired CI archive when an editor can publish it.
 
 ## Next
