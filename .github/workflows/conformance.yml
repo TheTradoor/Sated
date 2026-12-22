@@ -163,14 +163,6 @@ jobs:
           path: ${{ runner.temp }}/range35-v2/
           if-no-files-found: error
 
-      - name: Measure specialized selectors on both verified corpora
-        run: python tools/replay_selector.py "$RUNNER_TEMP/platform-tools" "$RUNNER_TEMP/range35-v2" "$RUNNER_TEMP/finance/target/release" "$RUNNER_TEMP/finance/edges.csv" "$RUNNER_TEMP/selector"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: selector-replays
-          path: ${{ runner.temp }}/selector/
-          if-no-files-found: error
-
   evm:
     name: Ethereum / Shanghai Yul replay
     runs-on: ubuntu-24.04
