@@ -2,7 +2,7 @@
 
 ## Checkpoint
 
-Branch `perf/defer-fee-periods` follows [fee cap PR 50](https://github.com/TheTradoor/Sated/pull/50) at [9c63259](https://github.com/TheTradoor/Sated/commit/9c63259e98a675d64e3c4446ca0a9aad38da5864). [PR 49](https://github.com/TheTradoor/Sated/pull/49) merged at 92dae2e. The predecessor's [conformance run](https://github.com/TheTradoor/Sated/actions/runs/51115110617) records the baseline.
+Branch `perf/defer-fee-periods` follows [fee cap PR 50](https://github.com/TheTradoor/Sated/pull/50) at [9c63259](https://github.com/TheTradoor/Sated/commit/9c63259e98a675d64e3c4446ca0a9aad38da5864). [PR 49](https://github.com/TheTradoor/Sated/pull/49) merged at 92dae2e. The branch incorporates [PR 50's shared digest lock](https://github.com/TheTradoor/Sated/commit/278515cfa2340ded1bcd75ada6dd81bba3bb6837). Both CI replays check the measured default v3 ELF digest.
 
 ## Changes
 

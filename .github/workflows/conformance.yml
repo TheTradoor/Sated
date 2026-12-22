@@ -96,7 +96,7 @@ jobs:
         run: |
           bash tools/test_sbpf.sh .sbpf-ci/rootbit .sbpf-ci/oracle "$RUNNER_TEMP/platform-tools" "$RUNNER_TEMP/finance"
           sha256sum "$RUNNER_TEMP/finance/bin/c/full.so"
-          echo "761b2c7660511b5a1761f60d2e80b012c5ca5a36f8d68fe3e5a7cb600f05a9bc  $RUNNER_TEMP/finance/bin/c/full.so" | sha256sum -c -
+          echo "$(cat tools/finance-v3.sha256)  $RUNNER_TEMP/finance/bin/c/full.so" | sha256sum -c -
           python tools/replay_finance_holdouts.py .sbpf-ci/rootbit .sbpf-ci/oracle "$RUNNER_TEMP/finance/bin" "$RUNNER_TEMP/finance/holdouts"
       - name: Save binaries, paired measurements and report
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
