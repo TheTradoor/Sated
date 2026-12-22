@@ -4,6 +4,9 @@ import re
 LABEL = re.compile(r"\.LBB\d+_\d+")
 COPYABLE = re.compile(r"(?:mov64 r\d+, (?:-?\d+|r\d+)|st(?:x)?dw \[r\d+ \+ -?\d+\], (?:-?\d+|r\d+))")
 FUNCTION_END = re.compile(r"\.Lfunc_end\d+:")
+TERMINAL_INSTRUCTION = re.compile(
+    r"(?:st(?:x)?dw \[r\d+ \+ -?\d+\], (?:-?\d+|r\d+)|"
+    r"mov64 r\d+, (?:-?\d+|r\d+)|exit)")
 
 
 def local_returns(assembly, limit):
@@ -85,3 +88,61 @@ def direct_stack_offsets(assembly):
         return assembly
     del rewritten[prologue]
     return "".join(rewritten)
+
+
+def constant_terminal_tails(assembly, limit=8):
+    """Duplicate a small terminal store tail after a constant register assignment."""
+    lines = assembly.splitlines(keepends=True)
+    labels = {line.strip()[:-1]: i for i, line in enumerate(lines)
+              if LABEL.fullmatch(line.strip().removesuffix(":"))}
+    replacements = {}
+    for index in range(len(lines) - 1):
+        assigned = re.fullmatch(r"(\s*)mov64 (r\d+), (\d+)\s*", lines[index])
+        jump = re.fullmatch(r"\s*ja (\.LBB\d+_\d+)\s*", lines[index + 1])
+        if assigned is None or jump is None or int(assigned.group(3)) > (1 << 31) - 1:
+            continue
+        target = labels.get(jump.group(1))
+        if target is None or target <= index + 1:
+            continue
+        instructions = []
+        for line in lines[target + 1:]:
+            stripped = line.strip()
+            if FUNCTION_END.fullmatch(stripped) or (stripped.endswith(":") and
+                    not LABEL.fullmatch(stripped.removesuffix(":"))):
+                instructions = []
+                break
+            if not stripped or stripped.startswith("#") or stripped.endswith(":"):
+                continue
+            if not TERMINAL_INSTRUCTION.fullmatch(stripped):
+                instructions = []
+                break
+            instructions.append(line)
+            if stripped == "exit" or len(instructions) > limit:
+                break
+        if not instructions or instructions[-1].strip() != "exit" or len(instructions) > limit:
+            continue
+        register, immediate = assigned.group(2), assigned.group(3)
+        uses = sum(len(re.findall(rf"\b{register}\b", line)) for line in instructions)
+        store = re.compile(rf"(\s*)stxdw (\[r\d+ \+ -?\d+\]), {register}\s*")
+        stores = [i for i, line in enumerate(instructions) if store.fullmatch(line)]
+        if uses != 1 or len(stores) != 1:
+            continue
+        copied = list(instructions)
+        store_index = stores[0]
+        matched = store.fullmatch(copied[store_index])
+        ending = "\n" if copied[store_index].endswith("\n") else ""
+        copied[store_index] = (f"{matched.group(1)}stdw {matched.group(2)}, {immediate}"
+                               f"{ending}")
+        replacements[index] = copied
+    if not replacements:
+        return assembly
+    out = []
+    index = 0
+    while index < len(lines):
+        if index in replacements:
+            out.extend(replacements[index])
+            index += 2
+        else:
+            out.append(lines[index])
+            index += 1
+    return "".join(out)
