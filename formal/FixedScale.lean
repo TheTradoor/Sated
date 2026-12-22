@@ -809,4 +809,21 @@ theorem schedule_defer_periods (mode duration now start periods base : Nat) (pri
      else price (if now < start then periods else min periods ((now - start) / duration))) := by
   by_cases hd : duration = 0 <;> simp [hd]
 
+/-- Sharing the item count preserves the weighted cost and the subtraction is admitted. -/
+theorem priority_weighted (a b c d : Nat) (ha : a ≤ 12) (hb : b ≤ 16320)
+    (hc : c ≤ 16320) (hd : d ≤ 16320) :
+    let gross := (a+b+c+d+d)*2400 + c*4290
+    a*1680 ≤ gross ∧ gross < 2^64 ∧
+    gross - a*1680 = a*720 + b*2400 + c*6690 + d*4800 := by
+  dsimp
+  omega
+
+theorem priority_pages (h : Nat) :
+    max ((h+32767)/32768) 1 = (if h > 0 then (h+32767)/32768 else 1) := by
+  split
+  · apply Nat.max_eq_left
+    omega
+  · have : h = 0 := by omega
+    simp [this]
+
 end Sated.FixedScale
