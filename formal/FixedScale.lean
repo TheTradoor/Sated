@@ -841,4 +841,59 @@ theorem basis_point_powers (r : Nat) :
          exact_scales (r*r) r _ _ _ (by decide),
          exact_scales (r*r) (r*r) _ _ _ (by decide)⟩
 
+private theorem share_split (a b s d : Nat) :
+    (a*b)*s = ((b*(a*s/d)/s)*d)*s + (b*(a*s/d)%s)*d + b*(a*s%d) := by
+  calc
+    (a*b)*s = b*(a*s) := by ac_rfl
+    _ = b*((a*s)%d + d*(a*s/d)) := by rw [Nat.mod_add_div]
+    _ = (b*(a*s/d))*d + b*(a*s%d) := by rw [Nat.mul_add]; ac_rfl
+    _ = ((b*(a*s/d))%s + s*(b*(a*s/d)/s))*d + b*(a*s%d) := by rw [Nat.mod_add_div]
+    _ = _ := by rw [Nat.add_mul]; ac_rfl
+
+/-- Below 2^40 the positive correction fits a word even when its two products wrap. -/
+theorem small_share_correction (a b d : Nat) (hd : 0 < d)
+    (db : d < 2^40) (hb : b ≤ d) :
+    let q := b*(a*2^24/d)/2^24
+    q*d ≤ a*b ∧ a*b-q*d < word ∧ q+(a*b-q*d)/d = a*b/d := by
+  dsimp only
+  have repr := share_split a b (2^24) d
+  have eb := Nat.mod_lt (b*(a*2^24/d)) (by decide : 0 < 2^24)
+  have rb := Nat.mod_lt (a*2^24) hd
+  have h₁ := Nat.mul_le_mul (show b*(a*2^24/d)%2^24 ≤ 2^24 by omega)
+    (show d ≤ 2^40 by omega)
+  have h₂ := Nat.mul_le_mul (show b ≤ 2^40 by omega) (show a*2^24%d ≤ 2^40 by omega)
+  have lower : (b*(a*2^24/d)/2^24)*d ≤ a*b := by omega
+  refine ⟨lower, by unfold word; omega, ?_⟩
+  let q := b*(a*2^24/d)/2^24
+  change q+(a*b-q*d)/d = a*b/d
+  have total : a*b = d*q + (a*b-q*d) := by rw [Nat.mul_comm d q]; omega
+  conv => rhs; rw [total]
+  rw [Nat.mul_add_div hd]
+
+/-- A full-word fractional multiplier underestimates each quotient by at most one. -/
+theorem wide_share_correction (a b d : Nat) (hd : 0 < d) (hb : b < word) :
+    let q := b*(a*word/d)/word
+    (if (q+1)*d ≤ a*b then q+1 else q) = a*b/d := by
+  dsimp only
+  let q := b*(a*word/d)/word
+  change (if (q+1)*d ≤ a*b then q+1 else q) = a*b/d
+  have repr := share_split a b word d
+  have h₁ := Nat.mul_lt_mul_of_pos_right (Nat.mod_lt (b*(a*word/d)) (by decide : 0 < word)) hd
+  have h₂ := Nat.lt_of_le_of_lt (Nat.mul_le_mul_left b (Nat.le_of_lt (Nat.mod_lt (a*word) hd)))
+    (Nat.mul_lt_mul_of_pos_right hb hd)
+  have lower : q*d ≤ a*b := by dsimp [q, word] at *; omega
+  have upper : a*b < (q+2)*d := by
+    rw [Nat.add_mul, Nat.two_mul]
+    dsimp [q, word] at *
+    omega
+  have qlo := (Nat.le_div_iff_mul_le hd).mpr lower
+  have qhi := (Nat.div_lt_iff_lt_mul hd).mpr upper
+  split
+  · rename_i yes
+    have := (Nat.le_div_iff_mul_le hd).mpr yes
+    omega
+  · rename_i no
+    have := (Nat.div_lt_iff_lt_mul hd).mpr (Nat.lt_of_not_ge no)
+    omega
+
 end Sated.FixedScale

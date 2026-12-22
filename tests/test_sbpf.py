@@ -11,6 +11,24 @@ U128 = (1 << 128) - 1
 
 
 class MachineWords(unittest.TestCase):
+    def test_shared_ratio_lowering_matches_only_unbiased_named_operands(self):
+        from sated.checker import load
+        from sated.sbpf import paired_ratio_operands
+
+        def match(second):
+            functions = load(f"""
+                record Pair(x:u64,y:u64)
+                fn f(a:u64,b:u64,c:u64,d:u64)->Pair {{
+                    Pair((a.u128*b.u128/d.u128).u64,{second})
+                }}
+            """)
+            return paired_ratio_operands(functions["f"].body)
+
+        self.assertEqual(match("(a.u128*c.u128/d.u128).u64"), ("a", "b", "c", "d"))
+        for other in ("(a.u128*c.u128/b.u128).u64", "(b.u128*c.u128/d.u128).u64",
+                      "((a.u128*c.u128+1u128)/d.u128).u64", "(a.u128*(c-b).u128/d.u128).u64"):
+            self.assertIsNone(match(other))
+
     def test_basis_point_power_matches_rounded_square_steps(self):
         from sated.checker import load
         from sated.runtime import Machine

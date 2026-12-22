@@ -22,13 +22,17 @@ fn wallet(x:Input)->Output
     let left = if x.d < limit { limit - x.d } else { 0u64 };
     Output(1u64,limit,left,flag(x.e <= left),0u64,0u64)
 }
+record Shares(first:u64,second:u64)
+fn proportional_shares(a:u64,b:u64,c:u64,d:u64)->Shares {
+    Shares((a.u128*b.u128/d.u128).u64,
+        if a <= 4294967295u64 && c <= 4294967295u64 {
+            a*c/d
+        } else { (a.u128*c.u128/d.u128).u64 })
+}
 fn claim(x:Input)->Output requires x.b > 0u64 && x.a <= x.b && x.c <= x.b;
 {
-    Output(1u64, ratios(x.a,x.d,x.b),
-        if x.a <= 4294967295u64 && x.b-x.c <= 4294967295u64 {
-            x.a*(x.b-x.c)/x.b
-        } else { (x.a.u128*(x.b-x.c).u128/x.b.u128).u64 },
-        0u64,0u64,0u64)
+    let shares = proportional_shares(x.a,x.d,x.b-x.c,x.b);
+    Output(1u64,shares.first,shares.second,0u64,0u64,0u64)
 }
 
 fn swap(x:Input)->Output

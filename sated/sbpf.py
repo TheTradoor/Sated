@@ -211,6 +211,25 @@ def guarded_word_ratio(node):
     return wide if bound <= MAX_INTEGER["u64"] else None
 
 
+def paired_ratio_operands(node):
+    """Two unbiased word ratios over the same already-evaluated factor and divisor."""
+    if node.kind != "record" or len(node.children) != 2:
+        return None
+    operands = []
+    for field in node.children:
+        ratio = word_muldiv_operands(guarded_word_ratio(field) or field)
+        if not ratio or ratio[2] is not None or ratio[4]:
+            return None
+        left, right, _, divisor, _ = ratio
+        if any(x.kind != "name" or x.ty != "u64" for x in (left, right, divisor)):
+            return None
+        operands.append((left.at.text, right.at.text, divisor.at.text))
+    (a, b, d), (other, c, second_divisor) = operands
+    if a == other and d == second_divisor:
+        return a, b, c, d
+    return None
+
+
 class SbpfV2Emitter(SbpfEmitter):
     def __init__(self, types, returns="u8", *, metered=True, word_flags=(), outlined=False):
         super().__init__(types, returns, metered=metered)
@@ -223,6 +242,14 @@ class SbpfV2Emitter(SbpfEmitter):
         super().begin_fold(count, index, bound)
 
     def expr(self, node):
+        pair = paired_ratio_operands(node)
+        if pair:
+            args = ", ".join(f"v_{name}" for name in pair)
+            first, second = self.types[node.ty].fields
+            result = self.temp(ty=node.ty)
+            self.write(f"{result}.f_{first} = sated_proportions({args}, &{result}.f_{second}, &ctx->status);")
+            self.write(f"if (ctx->status) return {self.zero};")
+            return result
         if node.kind == "call" and node.at.text in self.word_flags:
             terms = direct_conjunction_terms(node.children[0])
             if terms is not None and len(terms) >= 2:
