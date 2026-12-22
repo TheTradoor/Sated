@@ -712,7 +712,12 @@ theorem budget_saturated (signatures : Nat) (positive : 0 < signatures)
 theorem budget_mode_guard (mode requested : Nat) :
     (mode ≤ 1 ∧ (mode ≠ 0 ∨ requested > 0)) ↔
     (mode = 1 ∨ (mode = 0 ∧ requested > 0)) := by
-  omega
+  cases mode with
+  | zero => simp
+  | succ mode =>
+    cases mode with
+    | zero => simp
+    | succ mode => simp
 
 /-- The v2 branch lowering implements the source-level saturating word sum. -/
 theorem saturating_word_add (a b : Nat) (hb : b < word) :
