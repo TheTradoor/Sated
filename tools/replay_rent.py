@@ -50,19 +50,37 @@ def main():
     args = parser.parse_args()
     base = Path("examples/solana/finance.sated").read_text()
     assert base.count(OLD) == base.count(ALLOWED) == 1
-    for name, rate, allowed, mode in [
-        ("threshold-normal", RATE, THRESHOLD, "normal"),
-        ("threshold-second", RATE, THRESHOLD, "second"),
-        ("floor-second", RATE, FLOOR, "second"),
-        ("floor-regional", RATE, FLOOR, "regional"),
-        ("floor-normal", RATE, FLOOR, "normal"),
-        ("threshold-regional", RATE, THRESHOLD, "regional"),
+    for name, single_first, allowed, mode, fuse_vest in [
+        ("single-normal", True, THRESHOLD, "normal", False),
+        ("double-normal", False, THRESHOLD, "normal", False),
+        ("single-second", True, THRESHOLD, "second", False),
+        ("single-floor", True, FLOOR, "normal", False),
+        ("double-second", False, THRESHOLD, "second", False),
+        ("joint-second", True, THRESHOLD, "second", True),
+        ("joint-regional", True, THRESHOLD, "regional", True),
     ]:
         out = args.output / name
         out.mkdir(parents=True)
         with TemporaryDirectory() as tmp:
             source = Path(tmp, "finance.sated")
-            source.write_text(base.replace(OLD, rate).replace(ALLOWED, allowed))
+            # Each path checks the multiplier before using its rate. Only the
+            # admitted inputs 1 and 2 reach the threshold products.
+            double = "fn twice(e:u64, f:u64)->u64 requires f == 2u64; { e+e }"
+            single = "fn once(e:u64, f:u64)->u64 requires f == 1u64; { e }"
+            if single_first:
+                factor = "if x.f == 1u64 { x.e } else { twice(x.e,x.f) }"
+                helper = double
+            else:
+                factor = "if x.f == 2u64 { x.e+x.e } else { once(x.e,x.f) }"
+                helper = single
+            text = base.replace("fn rent(", helper + "\nfn rent(")
+            text = text.replace("    requires x.f == 1u64 || x.f == 2u64;\n", "")
+            text = text.replace(OLD, RATE.replace("x.e*x.f", factor)).replace(ALLOWED, allowed)
+            if fuse_vest:
+                term = "(if x.b > 0u64 { min64(x.e,(x.f-x.a)/x.b) } else { x.e })"
+                text = text.replace("x.c + " + term + " * x.d",
+                                    "(x.c.u128 + " + term + ".u128 * x.d.u128).u64")
+            source.write_text(text)
             functions = load_project(source)
             with patch("sated.sbpf.balanced_cases", lambda w, c, h: layout(mode, w, c, h)):
                 emitted = emit_sbpf(functions, functions["dispatch"], version=2, first_tag=9)
