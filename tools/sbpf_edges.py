@@ -27,10 +27,10 @@ def cases(candidate, oracle):
             for rate in (0, max_rate):
                 old = (128 + old_len) * rate * factor
                 fresh = (128 + new_len) * rate * factor
-                for old_balance, new_balance in [(old, fresh), (max(0, old-1), max(0, fresh-1)),
+                for old_balance, new_balance in [(old, fresh), (max(0, old - 1), max(0, fresh - 1)),
                                                  (top, 0), (0, top)]:
                     yield (11, old_balance, old_len, new_balance, new_len, rate, factor, 0, 0, 0)
-    for index, value in [(2, max_len+1), (4, max_len+1), (5, max_rate+1), (6, 0), (6, 3), (6, top)]:
+    for index, value in [(2, max_len + 1), (4, max_len + 1), (5, max_rate + 1), (6, 0), (6, 3), (6, top)]:
         row = [11, 0, max_len, 0, max_len, max_rate, 2, 0, 0, 0]
         row[index] = value
         yield tuple(row)
