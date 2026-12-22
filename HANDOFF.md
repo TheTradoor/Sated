@@ -2,7 +2,7 @@
 
 ## Checkpoint
 
-Branch `perf/defer-sbpf-rejection` starts at [merged PR 47, 1498605](https://github.com/TheTradoor/Sated/commit/14986059b89fd6ede6d59355973df22ae80109e1). No PR was open when the branch was created. The [previous head's CI artifact](https://github.com/TheTradoor/Sated/actions/runs/51100016805/artifacts/17564837097) matched the local comparator on both seeds, including corpora, both ELFs, raw CU and all 30 summary rows.
+[PR 48](https://github.com/TheTradoor/Sated/pull/48) on `perf/defer-sbpf-rejection` starts at [merged PR 47, 1498605](https://github.com/TheTradoor/Sated/commit/14986059b89fd6ede6d59355973df22ae80109e1). No PR was open when the branch was created. The [previous head's CI artifact](https://github.com/TheTradoor/Sated/actions/runs/51100016805/artifacts/17564837097) matched the local comparator on both seeds, including corpora, both ELFs, raw CU and all 30 summary rows.
 
 ## Changes
 
@@ -20,4 +20,6 @@ Vault coverage, leader priority and block admission still lose all inputs. Fee s
 
 ## Next
 
-Trace the selected and cold-rejection fee-schedule binaries on primary case 9401 and on a fixed-price case. On the previous checkpoint, moving the reject into a cold function won 2,411 fee schedules but raised pooled P95. The [trace and rejected candidates](https://github.com/TheTradoor/Sated/pull/47#issuecomment-7957706466) also document a 22-bit division split that added no wins. Compare dynamic instructions on the fixed-price validation path, then test one change on both full seeds. Require additional strict wins with no previous wins lost, all account checks and pooled P95 at most 290/289.
+Test whether outlining the exponential price calculation frees registers in the linear fee path. Metered primary traces give Sated/Rootbit CU of 115/114 for linear case 0, 98/85 for fixed case 1, and 902/616 for exponential case 9401. The previously rejected cold ABI variant uses 110, 97 and 930 CU. On case 0 it reads the stack twice versus seven times in the selected build. Across both full corpora, every fee-schedule win in the cold prototype was linear (2,411/2,545); it made exponential case 9401 worse. Keep the existing arithmetic and contracts and use uninstrumented Rootbit CU. Its stripped ELF did not produce a register trace.
+
+For receipt claim case 0 the 22-bit division split reduced two divider calls from 31+31 to 32+22 instructions and total CU from 128 to 120, versus Rootbit's 81, on the previous build. It added no matched wins. See the [prototype results](https://github.com/TheTradoor/Sated/pull/47#issuecomment-7957706466). Require additional strict wins on both locked seeds, no previous wins lost, all account checks and pooled P95 at most 290/289 before promoting a successor.
