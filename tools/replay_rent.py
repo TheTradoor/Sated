@@ -37,10 +37,18 @@ def layout(mode, word, cases, hot):
     first = f"if ({word} == UINT64_C(11)) return {rent}(buf); "
     if mode == "second":
         return first + balanced_cases(word, others, hot)
-    left = [(key, fn) for key, fn in others if key <= 7]
-    right = [(key, fn) for key, fn in others if key > 7]
-    return (f"if ({word} <= UINT64_C(7)) {{ {balanced_cases(word, left, hot, high=7)} }} "
-            f"else {{ {first}{balanced_cases(word, right, hot, low=8)} }}")
+    pivot = 6 if mode in ("pivot6", "right") else 7
+    left = [(key, fn) for key, fn in others if key <= pivot]
+    right = [(key, fn) for key, fn in others if key > pivot]
+    if mode == "right":
+        middle = [(key, fn) for key, fn in right if key <= 10]
+        tail = [(key, fn) for key, fn in right if key > 10]
+        high_arm = (f"if ({word} <= UINT64_C(10)) {{ {balanced_cases(word, middle, hot, low=7, high=10)} }} "
+                    f"else {{ {first}{balanced_cases(word, tail, hot, low=11)} }}")
+    else:
+        high_arm = first + balanced_cases(word, right, hot, low=pivot+1)
+    return (f"if ({word} <= UINT64_C({pivot})) {{ {balanced_cases(word, left, hot, high=pivot)} }} "
+            f"else {{ {high_arm} }}")
 
 
 def main():
@@ -51,15 +59,12 @@ def main():
     base = Path("examples/solana/finance.sated").read_text()
     assert base.count(OLD) == base.count(ALLOWED) == 1
     for name, single_first, mode, barrier, split_tails in [
-        ("threshold-ordered", None, "second", True, False),
-        ("single-ordered", True, "second", True, False),
-        ("double-ordered", False, "second", True, False),
-        ("single-tails", True, "second", True, True),
-        ("threshold-tails", None, "second", True, True),
-        ("region-tails", True, "regional", True, True),
-        ("source-tails", True, "normal", False, True),
-        ("pointer", True, "second", "pointer", False),
-        ("pointer-region", True, "regional", "pointer", False),
+        ("pivot6", True, "pivot6", False, False),
+        ("pivot6-pointer", True, "pivot6", "pointer", False),
+        ("pivot6-double", False, "pivot6", "pointer", False),
+        ("right", True, "right", False, False),
+        ("right-double", False, "right", False, False),
+        ("right-pointer", True, "right", "pointer", False),
     ]:
         allowed = THRESHOLD
         out = args.output / name
