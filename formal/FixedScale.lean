@@ -899,4 +899,19 @@ theorem wide_share_correction (a b d : Nat) (hd : 0 < d) (hb : b < word) :
     have := (Nat.div_lt_iff_lt_mul hd).mpr (Nat.lt_of_not_ge no)
     omega
 
+/-- The common writable header and the masked fallback admit exactly the original flags. -/
+theorem writable_header_shortcut (flags : Nat) :
+    (if flags = 65791 then True else Nat.land flags 16711935 = 65791) ↔
+      Nat.land flags 16711935 = 65791 := by
+  by_cases h : flags = 65791
+  · subst flags
+    decide
+  · simp [h]
+
+/-- Reusing the loader's initial zero preserves success and every rejection code. -/
+theorem entry_success_code (initial result : Nat) (hz : initial = 0) :
+    (if result = 0 then initial else result) = result := by
+  subst initial
+  by_cases h : result = 0 <;> simp [h]
+
 end Sated.FixedScale

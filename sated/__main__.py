@@ -175,12 +175,16 @@ def main(argv=None):
                              help="prefer this tag within its small balanced dispatch subtree on sBPF v2")
             sub.add_argument("--outline-scalar", metavar="FUNCTION",
                              help="emit a separate call to one scalar helper on sBPF v2")
+            sub.add_argument("--solana-entry-r0", action="store_true",
+                             help="reuse the zero initial r0 supplied by the Solana program loader")
             sub.add_argument("--return-limit", type=int, choices=(0, 1, 2, 4, 5, 8), default=0,
                              help="inline sBPF v2 return sequences up to this instruction count")
             sub.add_argument("--platform-tools", type=Path, help="path to Anza platform-tools for sBPF")
     args = parser.parse_args(argv)
     if args.command == "build" and args.first_tag is not None and args.target not in ("sbpf", "sbpf-v2"):
         parser.error("--first-tag requires an sBPF target")
+    if args.command == "build" and args.solana_entry_r0 and (args.target != "sbpf-v2" or not args.return_limit):
+        parser.error("--solana-entry-r0 requires sbpf-v2 and a nonzero --return-limit")
     if args.command == "build" and args.outline_scalar is not None and args.target != "sbpf-v2":
         parser.error("--outline-scalar requires the sbpf-v2 target")
     if args.command == "build" and (args.leaf_tag is not None or args.subtree_tag
@@ -229,7 +233,8 @@ def main(argv=None):
             build_sbpf(functions, entries[args.entry], args.output, args.platform_tools,
                        version=2 if args.target == "sbpf-v2" else 3, first_tag=args.first_tag,
                        leaf_tag=args.leaf_tag, subtree_tags=args.subtree_tag,
-                       return_limit=args.return_limit, outline_scalar=args.outline_scalar)
+                       return_limit=args.return_limit, outline_scalar=args.outline_scalar,
+                       solana_entry_r0=args.solana_entry_r0)
             print(f"Built {args.output}")
             return 0
         if stream and args.command == "build" and args.target != "native":

@@ -11,6 +11,26 @@ U128 = (1 << 128) - 1
 
 
 class MachineWords(unittest.TestCase):
+    def test_solana_entry_register_capture(self):
+        from sated.checker import load
+        from sated.sbpf import check_entry_capture, emit_sbpf
+        from sated.syntax import SatedError
+
+        functions = load((ROOT / "examples/solana/finance.sated").read_text())
+        entry = functions["dispatch"]
+        capture = "# sated entry value"
+        self.assertNotIn(capture, emit_sbpf(functions, entry, version=2))
+        self.assertIn(capture, emit_sbpf(functions, entry, version=2, solana_entry_r0=True))
+        for target, name in ((3, "dispatch"), (2, "wrap_add")):
+            with self.assertRaises(SatedError):
+                emit_sbpf(functions, functions[name], version=target, solana_entry_r0=True)
+        assembly = "entrypoint: # @entrypoint\n# %bb.0:\n  #APP\n  " + capture
+        check_entry_capture(assembly)
+        for bad in (assembly.replace("#APP", "mov64 r0, 1"), assembly.replace(capture, ""),
+                    assembly.replace("entrypoint:", "helper:")):
+            with self.assertRaises(SatedError):
+                check_entry_capture(bad)
+
     def test_shared_ratio_lowering_matches_only_unbiased_named_operands(self):
         from sated.checker import load
         from sated.sbpf import paired_ratio_operands

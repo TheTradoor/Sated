@@ -357,7 +357,7 @@ def abi_fields(functions, ty, at):
 
 
 def emit_sbpf(functions, entry, *, version=3, first_tag=None, leaf_tag=None,
-              subtree_tags=(), outline_scalar=None):
+              subtree_tags=(), outline_scalar=None, solana_entry_r0=False):
     inputs = [abi_fields(functions, ty, token) for token, ty in entry.params]
     outputs = abi_fields(functions, entry.returns, entry.name)
     reachable = {}
@@ -485,6 +485,8 @@ static __attribute__((always_inline)) inline uint64_t sated_reject(void) {
             if word and rhs.ty == "u64":
                 condition = f"{word} == UINT64_C({int(rhs.at.text.partition('u')[0])})"
     plan = bounded_arms(entry, word_at)
+    if solana_entry_r0 and (version != 2 or plan is None):
+        raise SatedError("--solana-entry-r0 requires a bounded sBPF v2 dispatcher", entry.name)
     if first_tag is not None and (plan is None or first_tag not in plan[2]):
         raise SatedError("--first-tag requires a tag in the bounded dispatch range", entry.name)
     if leaf_tag is not None and (plan is None or leaf_tag not in plan[2]):
@@ -497,10 +499,26 @@ static __attribute__((always_inline)) inline uint64_t sated_reject(void) {
     # marker and writable byte costs less in a large bounded dispatcher.
     metadata = ("(buf[1] & UINT64_C(0x00ff00ff)) != UINT64_C(0x000100ff)" if plan else
                 "((const unsigned char *)buf)[8] != 255 || !((const unsigned char *)buf)[10]")
+    if plan and version == 2:
+        parts.append("""
+static __attribute__((always_inline)) inline int sated_invalid_account_flags(uint64_t flags) {
+    if (__builtin_expect(flags == UINT64_C(0x000100ff), 1)) return 0;
+    // Keep the exact-word shortcut ahead of the mask. Other signer, executable
+    // and padding bits retain the same admission rule as the packed check.
+    __asm__("" : "+r"(flags));
+    return (flags & UINT64_C(0x00ff00ff)) != UINT64_C(0x000100ff);
+}
+""")
+        metadata = "sated_invalid_account_flags(buf[1])"
     lines = ["uint64_t entrypoint(uint64_t *buf) {",
              f"  if (buf[0] != 1 || {metadata} || buf[11] != {8*out_words}) return sated_reject();",
              f"  if (buf[{size_at}] != {8*words}) return sated_reject();",
              f"  for (int j = 0; j < 4; ++j) if (buf[6+j] != buf[{pid}+j]) return sated_reject();"]
+    if solana_entry_r0:
+        # Agave creates a fresh zeroed register file before invoking a program.
+        # Bind the initial value and order all buffer accesses after the capture.
+        lines[1:1] = ['  register uint64_t success __asm__("r0");',
+                      '  __asm__ volatile ("# sated entry value" : "=r"(success), "+r"(buf) : : "memory");']
     if plan:
         parts.insert(0, "#define SATED_SHARED_RATIOS 1")
         word, hot, arms = plan
@@ -524,7 +542,10 @@ static __attribute__((always_inline)) inline uint64_t sated_reject(void) {
         parts.append("static __attribute__((always_inline)) inline uint64_t sated_dispatch_rest(uint64_t *buf) {\n  "
                      + balanced_cases(word, cold, hot, leaf_tag=leaf_tag,
                                       root_pivot=root_pivot, subtree_tags=tuple(subtree_tags)) + "\n}")
-        lines.append(f"  if ({word} == UINT64_C({hot})) return {names[id(arms[hot])]}(buf);")
+        hot_call = f"{names[id(arms[hot])]}(buf)"
+        hot_return = (f"{{ uint64_t result = {hot_call}; return result ? result : success; }}"
+                      if solana_entry_r0 else f"return {hot_call};")
+        lines.append(f"  if ({word} == UINT64_C({hot})) {hot_return}")
         lines.append("  return sated_dispatch_rest(buf);")
     elif condition:
         emit_path("sated_path_first", yes, "always_inline")
@@ -538,8 +559,23 @@ static __attribute__((always_inline)) inline uint64_t sated_reject(void) {
     return "\n".join(parts)
 
 
-def link_sbpf(source, root, work, *, symbol_map=False, version=3, return_limit=0):
+def check_entry_capture(assembly):
+    """Reject an entry prologue that could overwrite the loader-provided register."""
+    in_entry = False
+    for line in assembly.splitlines():
+        if not in_entry:
+            in_entry = line.partition("#")[0].strip() == "entrypoint:"
+        elif line.strip() == "# sated entry value":
+            return
+        elif line.partition("#")[0].strip():
+            break
+    raise SatedError("cannot verify r0 capture at the first instruction of entrypoint")
+
+
+def link_sbpf(source, root, work, *, symbol_map=False, version=3, return_limit=0, solana_entry_r0=False):
     """Link the tracing ELF with section headers and the stripped deployment ELF."""
+    if solana_entry_r0 and (version != 2 or not return_limit):
+        raise SatedError("--solana-entry-r0 requires sBPF v2 and a nonzero --return-limit")
     llvm = root / "llvm"
     clang = llvm / "bin/clang"
     target = f"sbpfv{version}"
@@ -574,6 +610,8 @@ def link_sbpf(source, root, work, *, symbol_map=False, version=3, return_limit=0
             assembly = branched_boolean_stores(assembly)
             assembly = reuse_dead_add_operand(assembly)
             assembly = inclusive_clamps(direct_stack_offsets(assembly))
+        if solana_entry_r0:
+            check_entry_capture(assembly)
         path.write_text(assembly)
         compile_object = [*cpu, "-c", "program.s", "-o", "program.o"]
     commands = [
@@ -595,14 +633,16 @@ def link_sbpf(source, root, work, *, symbol_map=False, version=3, return_limit=0
 
 
 def build_sbpf(functions, entry, output, platform, *, version=3, first_tag=None,
-               leaf_tag=None, subtree_tags=(), return_limit=0, outline_scalar=None):
+               leaf_tag=None, subtree_tags=(), return_limit=0, outline_scalar=None, solana_entry_r0=False):
     if any(output.resolve() == source or (output.exists() and output.samefile(source))
            for source in functions.sources):
         raise SatedError("choose an output different from the source file")
     source = emit_sbpf(functions, entry, version=version, first_tag=first_tag,
-                       leaf_tag=leaf_tag, subtree_tags=subtree_tags, outline_scalar=outline_scalar)
+                       leaf_tag=leaf_tag, subtree_tags=subtree_tags, outline_scalar=outline_scalar,
+                       solana_entry_r0=solana_entry_r0)
     root = Path(platform or os.environ.get("SATED_PLATFORM_TOOLS", "")).resolve()
     with tempfile.TemporaryDirectory(prefix=".sated-sbpf-", dir=output.parent) as tmp:
         work = Path(tmp).resolve()
-        link_sbpf(source, root, work, version=version, return_limit=return_limit)
+        link_sbpf(source, root, work, version=version, return_limit=return_limit,
+                  solana_entry_r0=solana_entry_r0)
         os.replace(work / "program.so", output)
