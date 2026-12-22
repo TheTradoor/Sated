@@ -609,11 +609,10 @@ theorem rent_eligibility (oldSize newSize rate oldBalance newBalance : Nat) :
     have eq : (128 + oldSize) * (r + 1) = (128 + newSize) * (r + 1) ↔ oldSize = newSize := by
       constructor
       · intro h
-        have := Nat.eq_of_mul_eq_mul_right (Nat.zero_lt_succ r) h
-        omega
+        exact Nat.add_left_cancel (Nat.eq_of_mul_eq_mul_right (Nat.zero_lt_succ r) h)
       · intro h
         rw [h]
     rw [eq]
-    omega
+    exact or_left_comm
 
 end Sated.FixedScale
